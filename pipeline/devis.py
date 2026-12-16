@@ -80,9 +80,9 @@ def nettoyer_tva(valeur):
 
 
 def nettoyer_statut(statut, relance):
-    """'SIGNE' -> 'signé' ; vide mais client relancé -> 'relancé' ; vide ou mot nouveau -> 'inconnu'"""
+    """'SIGNE' -> 'signé' ; vide ou 'envoyé' mais client relancé -> 'relancé' ; vide ou mot nouveau -> 'inconnu'"""
     mot = texte(statut).lower()
-    if mot == "" and texte(relance) != "":
+    if mot in ("", "envoyé") and texte(relance) != "":
         return "relancé"
     return STATUTS.get(mot, "inconnu")
 
