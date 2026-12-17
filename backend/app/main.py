@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import db
-from backend.app.routes import alertes, dashboard
+from backend.app.routes import alertes, dashboard, pre_devis, referentiel
 
 load_dotenv(db.RACINE / ".env")
 
@@ -20,6 +20,7 @@ load_dotenv(db.RACINE / ".env")
 @asynccontextmanager
 async def cycle_de_vie(app):
     db.ouvrir()
+    db.migrer()
     yield
     db.fermer()
 
@@ -43,6 +44,8 @@ app.add_middleware(
 
 app.include_router(dashboard.router)
 app.include_router(alertes.router)
+app.include_router(pre_devis.router)
+app.include_router(referentiel.router)
 
 
 @app.get("/sante", tags=["Santé"], summary="Vérifie que l'API et la base répondent")
