@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 RACINE = Path(__file__).resolve().parent.parent
-SOURCE = RACINE / "data" / "2-Referentiels-Ateliers-Michel.xlsx"
+SOURCE = RACINE / "data" / "raw" / "2-Referentiels-Ateliers-Michel.xlsx"
 SORTIE = RACINE / "data" / "processed"
 
 
