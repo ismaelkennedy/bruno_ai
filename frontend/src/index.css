@@ -1,3 +1,44 @@
 @import 'tailwindcss';
 
-/* La charte des Ateliers Michel (couleurs, police DM Sans) sera déclarée ici dans l'issue #3. */
+/*
+ * Charte graphique des Ateliers Michel
+ * Source : gabarit de devis du prototype n8n (« charte reprise de lesateliersmichel.fr »).
+ * Chaque variable --color-xxx devient une classe Tailwind : bg-xxx, text-xxx, border-xxx…
+ *
+ * Règle de contraste (accessibilité AA) :
+ * - l'orange vif (brand) sert aux fonds, filets et icônes, jamais au petit texte sur blanc (ratio 2,7) ;
+ * - sur un fond orange, le texte est sombre (ink, ratio 5,8) ;
+ * - un texte orange sur fond blanc utilise brand-strong (ratio 4,8).
+ */
+@theme {
+  /* Marque */
+  --color-brand: #f27c00;
+  --color-brand-strong: #b35a00;
+  --color-brand-soft: #fdeedd;
+
+  /* Neutres */
+  --color-ink: #222221;
+  --color-muted: #6b6b6b;
+  --color-subtle: #9a9a9a;
+  --color-line: #e3e1dc;
+  --color-surface: #f4f4f2;
+
+  /* États (statuts, alertes) */
+  --color-success: #1a7f37;
+  --color-warning: #b45309;
+  --color-danger: #c62828;
+
+  /* Typographie : DM Sans (police variable, servie par notre site via @fontsource) */
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-white font-sans text-ink antialiased;
+  }
+
+  /* Focus clavier bien visible, aux couleurs de la marque */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+}
