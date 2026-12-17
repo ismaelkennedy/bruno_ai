@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Variables d'environnement (seul .env.example est versionné)
+.env
+.env.*
+!.env.example
+
+# Le .gitignore racine (modèle Python) ignore tout dossier lib/ : on garde celui du front
+!src/lib/
