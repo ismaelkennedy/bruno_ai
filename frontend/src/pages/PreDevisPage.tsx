@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { notesExemples } from '@/api/mocks/preDevis'
 import { deciderPreDevis, genererPreDevis } from '@/api/services'
-import { StatutBadge } from '@/components/domain/StatutBadge'
+import { Tampon } from '@/components/domain/Tampon'
 import { ZoneNote } from '@/components/domain/ZoneNote'
-import { Badge, Button, Card, Erreur, Vide } from '@/components/ui'
+import { Badge, Button, Card, Erreur, TitrePage, Vide } from '@/components/ui'
 import { useTitre } from '@/hooks/useTitre'
 import { euros, tauxTva } from '@/lib/format'
 import { calculerTotaux, totalLigne } from '@/lib/totaux'
@@ -187,8 +187,9 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold">
-            Pré-devis {pd.client ?? 'sans client'} <span className="text-muted">· {pd.id}</span>
+          <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">{pd.id}</p>
+          <h2 className="text-2xl font-extrabold tracking-tight">
+            Pré-devis {pd.client ?? 'sans client'}
           </h2>
           <p className="text-sm text-muted">
             Logement :{' '}
@@ -196,8 +197,8 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
             usage : {pd.usage}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <StatutBadge statut={pd.statut} />
+        <div className="flex items-center gap-6">
+          <Tampon statut={pd.statut} />
           <Button variante="secondaire" onClick={onNouveau}>
             Nouvelle note
           </Button>
@@ -215,7 +216,7 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
         </section>
       )}
 
-      <Card>
+      <Card titre="Lignes du devis">
         {pd.lignes.length === 0 ? (
           <Vide texte="Aucune ligne : complétez la note ou répondez aux questions ci-dessus." />
         ) : (
@@ -259,7 +260,7 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
           )}
         </div>
 
-        <Card>
+        <Card titre="Totaux">
           <dl className="space-y-1 text-sm">
             <div className="flex justify-between">
               <dt>Total HT</dt>
@@ -323,13 +324,10 @@ export function PreDevisPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Pré-devis</h1>
-        <p className="text-muted">
-          Collez la note de chantier : le copilote propose un devis chiffré et sourcé. Vous
-          corrigez, puis vous validez.
-        </p>
-      </div>
+      <TitrePage titre="Pré-devis">
+        Donnez la note de chantier : le copilote propose un devis chiffré et sourcé. Vous corrigez,
+        puis vous validez.
+      </TitrePage>
       {preDevis ? (
         <Fiche key={preDevis.id} initial={preDevis} onNouveau={() => setPreDevis(null)} />
       ) : (

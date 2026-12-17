@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { USE_MOCKS } from '@/api/client'
 import { compterAlertes, getAlertes, getDashboard } from '@/api/services'
@@ -13,6 +14,16 @@ const liens = [
   { to: '/alertes', label: 'Alertes' },
 ]
 
+/** Une case du cartouche (le bloc d'informations en bas d'un plan). */
+function Case({ titre, children }: { titre: string; children: ReactNode }) {
+  return (
+    <div className="border-white/15 px-4 py-3 not-last:border-b md:not-last:border-r md:not-last:border-b-0">
+      <p className="font-mono text-[10px] tracking-[0.2em] text-subtle uppercase">{titre}</p>
+      <p className="mt-0.5 font-bold">{children}</p>
+    </div>
+  )
+}
+
 export function Layout() {
   const alertes = useApi(getAlertes)
   const nbAlertes = alertes.statut === 'ok' ? compterAlertes(alertes.donnees) : null
@@ -23,12 +34,13 @@ export function Layout() {
   )
 
   return (
-    <div className="flex min-h-screen flex-col border-t-4 border-brand">
-      <header className="border-b border-line bg-white">
+    <div className="flex min-h-screen flex-col">
+      <div className="metre" aria-hidden="true" />
+      <header className="bg-ink text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between">
           <NavLink to="/" className="flex items-baseline gap-3">
-            <Logo />
-            <span className="text-sm text-muted">Copilote de Bruno</span>
+            <Logo surFonce />
+            <span className="text-sm text-subtle">Copilote de Bruno</span>
           </NavLink>
           <nav aria-label="Navigation principale" className="-mx-1 flex gap-1 overflow-x-auto">
             {liens.map((l) => (
@@ -37,10 +49,10 @@ export function Layout() {
                 to={l.to}
                 end={l.to === '/'}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 rounded-sm px-3 py-2 text-sm font-bold whitespace-nowrap ${
+                  `flex items-center gap-2 px-3 py-2 text-sm font-bold whitespace-nowrap ${
                     isActive
-                      ? 'bg-brand-soft text-ink'
-                      : 'text-muted hover:bg-surface hover:text-ink'
+                      ? 'text-white shadow-[inset_0_-3px_0_var(--color-brand)]'
+                      : 'text-white/70 hover:text-white hover:shadow-[inset_0_-3px_0_rgb(255_255_255/0.25)]'
                   }`
                 }
               >
@@ -67,9 +79,14 @@ export function Layout() {
         {alertes.statut === 'ok' && <PanneauAFaire elements={aFaire} />}
       </div>
 
-      <footer className="border-t border-line pt-4 pb-20 text-center text-xs text-muted lg:pb-4">
-        Ateliers Michel · Copilote de Bruno · Bruno valide toujours avant l’envoi
-        {USE_MOCKS && ' · Démo : données fictives'}
+      {/* Pied de page couleur encre (marge basse sur mobile pour le bouton « À faire ») */}
+      <footer className="mt-6 bg-ink pb-16 text-white lg:pb-0">
+        <div className="mx-auto grid max-w-7xl text-xs md:grid-cols-4">
+          <Case titre="Projet">Copilote de Bruno</Case>
+          <Case titre="Entreprise">Ateliers Michel</Case>
+          <Case titre="Règle">Bruno valide avant tout envoi</Case>
+          <Case titre="Données">{USE_MOCKS ? 'Fictives (démo)' : 'Réelles'}</Case>
+        </div>
       </footer>
     </div>
   )

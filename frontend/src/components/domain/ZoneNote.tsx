@@ -299,7 +299,7 @@ export function ZoneNote({
             onClick={onGenerer}
             disabled={!peutGenerer}
             title="Générer le pré-devis (Cmd ou Ctrl + Entrée)"
-            className="ml-auto inline-flex items-center gap-2 rounded-full bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+            className="ml-auto inline-flex items-center gap-2 rounded-sm bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {chargement ? <Spinner /> : <IconeEnvoyer />}
             {chargement ? 'Analyse…' : 'Générer le pré-devis'}

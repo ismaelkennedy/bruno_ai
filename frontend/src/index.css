@@ -30,11 +30,33 @@
 
   /* Typographie : DM Sans (police variable, servie par notre site via @fontsource) */
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  /* Codes, repères et numéros : police à chasse fixe du système, comme sur un plan */
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Identité « atelier sombre » : en-tête et pied couleur encre, contenu sur fond clair,
+     angles droits partout (les arrondis de Tailwind ramenés à presque rien ; rounded-full reste rond). */
+  --radius-xs: 0px;
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
 
   /* Animations du panneau « À faire » (classes animate-glisser et animate-monter).
      Utilisées avec motion-safe: pour respecter le réglage « réduire les animations ». */
   --animate-glisser: glisser 300ms ease-out;
   --animate-monter: monter 250ms ease-out;
+  /* Tampon « Validé par Bruno » qui s'abat sur le pré-devis */
+  --animate-tamponner: tamponner 350ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+  @keyframes tamponner {
+    from {
+      transform: rotate(-6deg) scale(1.8);
+      opacity: 0;
+    }
+    to {
+      transform: rotate(-6deg) scale(1);
+      opacity: 1;
+    }
+  }
 
   @keyframes glisser {
     from {
@@ -59,11 +81,42 @@
 
 @layer base {
   body {
-    @apply bg-white font-sans text-ink antialiased;
+    @apply bg-surface font-sans text-ink antialiased;
+    /* Chiffres de même largeur : les montants s'alignent en colonne */
+    font-variant-numeric: tabular-nums;
   }
 
   /* Focus clavier bien visible, aux couleurs de la marque */
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand;
   }
+}
+
+/* Filet « mètre ruban » en haut du site : orange, avec graduations tous les 8 px
+   et un grand trait tous les 40 px. */
+@utility metre {
+  height: 12px;
+  background-color: var(--color-brand);
+  background-image:
+    repeating-linear-gradient(90deg, var(--color-ink) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(90deg, rgb(34 34 33 / 0.55) 0 1px, transparent 1px 8px);
+  background-size:
+    100% 70%,
+    100% 40%;
+  background-repeat: no-repeat;
+}
+
+/* Tampon encreur (pré-devis) : double cadre, majuscules espacées, légèrement penché */
+@utility tampon {
+  display: inline-block;
+  border: 3px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 3px;
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+  opacity: 0.9;
 }

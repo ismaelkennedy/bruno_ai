@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { getAlertes } from '@/api/services'
-import { Badge, Card, Chargement, Erreur, type Ton } from '@/components/ui'
+import { Badge, Card, Chargement, Erreur, TitrePage, type Ton } from '@/components/ui'
 import { useApi } from '@/hooks/useApi'
 import { useTitre } from '@/hooks/useTitre'
 import { date, euros, pourcent } from '@/lib/format'
@@ -74,12 +74,9 @@ export function AlertesPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Alertes</h1>
-        <p className="text-muted">
-          Ce qui demande votre attention, du plus coûteux au plus simple.
-        </p>
-      </div>
+      <TitrePage titre="Alertes">
+        Ce qui demande votre attention, du plus coûteux au plus simple.
+      </TitrePage>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Groupe
