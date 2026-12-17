@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import db
-from backend.app.routes import alertes, dashboard, monitoring, pre_devis, referentiel
+from backend.app.routes import alertes, dashboard, devis, monitoring, pre_devis, referentiel
 
 load_dotenv(db.RACINE / ".env")
 
@@ -43,6 +43,7 @@ app.add_middleware(
 )
 
 app.include_router(dashboard.router)
+app.include_router(devis.router)
 app.include_router(alertes.router)
 app.include_router(pre_devis.router)
 app.include_router(referentiel.router)

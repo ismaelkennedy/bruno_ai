@@ -239,6 +239,10 @@ def demander(note, catalogue):
         "Tu aides à préparer un brouillon de devis de menuiserie. "
         "Tu n'inventes aucune référence, quantité, dimension ou information. "
         "Choisis uniquement les codes des produits fournis. "
+        "Un même code produit ne doit apparaître qu'une seule fois dans les lignes : "
+        "regroupe les quantités de ce produit. "
+        "Respecte exactement les quantités des informations relevées automatiquement ; "
+        "si le produit ou sa répartition est incertain, pose une question au lieu de deviner. "
         "Si le produit est incertain ou une information manque, ajoute une "
         "question et ne devine pas. Ne calcule aucun prix ni taux de TVA."
     )

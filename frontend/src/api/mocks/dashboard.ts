@@ -8,7 +8,7 @@ export const dashboardMock: Dashboard = {
     { statut: 'relancé', nombre: 7, total_ht: 41_850 },
     { statut: 'à compléter', nombre: 9, total_ht: 38_200 },
   ],
-  ca_signe_par_mois: [
+  devis_signes_par_mois: [
     { mois: '2026-01', nombre: 2, total_ht: 11_400 },
     { mois: '2026-02', nombre: 2, total_ht: 9_850 },
     { mois: '2026-03', nombre: 3, total_ht: 17_300 },
@@ -22,7 +22,21 @@ export const dashboardMock: Dashboard = {
     { mois: '2026-11', nombre: 3, total_ht: 21_330 },
     { mois: '2026-12', nombre: 2, total_ht: 13_870 },
   ],
-  ca_encaisse_par_mois: [
+  devis_en_attente_par_mois: [
+    { mois: '2026-01', nombre: 2, total_ht: 13_400 },
+    { mois: '2026-02', nombre: 2, total_ht: 12_050 },
+    { mois: '2026-03', nombre: 3, total_ht: 18_300 },
+    { mois: '2026-04', nombre: 2, total_ht: 11_120 },
+    { mois: '2026-05', nombre: 3, total_ht: 16_640 },
+    { mois: '2026-06', nombre: 2, total_ht: 9_980 },
+    { mois: '2026-07', nombre: 2, total_ht: 10_760 },
+    { mois: '2026-08', nombre: 1, total_ht: 4_300 },
+    { mois: '2026-09', nombre: 3, total_ht: 15_450 },
+    { mois: '2026-10', nombre: 4, total_ht: 22_910 },
+    { mois: '2026-11', nombre: 3, total_ht: 18_330 },
+    { mois: '2026-12', nombre: 2, total_ht: 11_870 },
+  ],
+  ventes_facturees_par_mois: [
     { mois: '2026-01', total_ht: 9_200 },
     { mois: '2026-02', total_ht: 10_100 },
     { mois: '2026-03', total_ht: 12_800 },

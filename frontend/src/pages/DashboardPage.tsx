@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { getDashboard } from '@/api/services'
+import { getDashboard, getPreDevisList } from '@/api/services'
 import { BandeauAVerifier } from '@/components/domain/BandeauAVerifier'
 import { StatutBadge } from '@/components/domain/StatutBadge'
 import { Badge, Card, Chargement, Erreur, TitrePage } from '@/components/ui'
@@ -28,12 +28,55 @@ function Kpi({ label, valeur, detail }: { label: string; valeur: string; detail:
   )
 }
 
+function BrouillonsRecents() {
+  const etat = useApi(() => getPreDevisList('brouillon'))
+
+  if (etat.statut === 'chargement') return null
+  if (etat.statut === 'erreur') return <Erreur message={etat.message} />
+  if (etat.donnees.length === 0) return null
+
+  return (
+    <Card titre="Pré-devis à reprendre">
+      <ul className="divide-y divide-line">
+        {etat.donnees.map((brouillon) => (
+          <li key={brouillon.id} className="py-2">
+            <Link
+              to={`/pre-devis/${encodeURIComponent(brouillon.id)}`}
+              className="flex items-center justify-between gap-3 hover:text-brand"
+            >
+              <span>
+                <span className="block font-bold">{brouillon.client ?? 'Client à confirmer'}</span>
+                <span className="text-sm text-muted">
+                  Modifié le {date(brouillon.modifie_le)} · {brouillon.id.slice(0, 8)}
+                </span>
+              </span>
+              <span className="text-right text-sm font-bold">
+                {brouillon.total_ht === null ? 'Montant à confirmer' : `${euros(brouillon.total_ht)} HT`}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 function GraphiqueCA({ d }: { d: Dashboard }) {
-  const encaisse = new Map(d.ca_encaisse_par_mois?.map((m) => [m.mois, m.total_ht]))
-  const donnees = d.ca_signe_par_mois.map((m) => ({
-    mois: mois(m.mois),
-    signe: m.total_ht,
-    encaisse: encaisse.get(m.mois) ?? 0,
+  const signes = new Map(d.devis_signes_par_mois.map((m) => [m.mois, m.total_ht]))
+  const enAttente = new Map(d.devis_en_attente_par_mois.map((m) => [m.mois, m.total_ht]))
+  const facturees = new Map(d.ventes_facturees_par_mois.map((m) => [m.mois, m.total_ht]))
+  const moisDisponibles = [
+    ...new Set([
+      ...d.devis_signes_par_mois.map((m) => m.mois),
+      ...d.devis_en_attente_par_mois.map((m) => m.mois),
+      ...d.ventes_facturees_par_mois.map((m) => m.mois),
+    ]),
+  ].sort()
+  const donnees = moisDisponibles.map((cleMois) => ({
+    mois: mois(cleMois),
+    signes: signes.get(cleMois) ?? 0,
+    enAttente: enAttente.get(cleMois) ?? 0,
+    facturees: facturees.get(cleMois) ?? 0,
   }))
   return (
     <div className="h-72">
@@ -50,8 +93,9 @@ function GraphiqueCA({ d }: { d: Dashboard }) {
           />
           <Tooltip formatter={(v) => euros(Number(v))} cursor={{ fill: '#f4f4f2' }} />
           <Legend wrapperStyle={{ fontSize: 13 }} />
-          <Bar dataKey="signe" name="Prévu (devis signés)" fill="#f27c00" />
-          <Bar dataKey="encaisse" name="Encaissé" fill="#222221" />
+          <Bar dataKey="signes" name="Devis signés (HT)" fill="#f27c00" />
+          <Bar dataKey="enAttente" name="Envoyés / relancés (HT)" fill="#8a8a8a" />
+          <Bar dataKey="facturees" name="Ventes facturées (HT)" fill="#222221" />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -68,8 +112,8 @@ export function DashboardPage() {
 
   const enCours = d.en_cours.reduce((s, e) => s + e.nombre, 0)
   const enCoursHt = d.en_cours.reduce((s, e) => s + e.total_ht, 0)
-  const caSigne = d.ca_signe_par_mois.reduce((s, m) => s + m.total_ht, 0)
-  const caEncaisse = d.ca_encaisse_par_mois?.reduce((s, m) => s + m.total_ht, 0)
+  const devisSignes = d.devis_signes_par_mois.reduce((s, m) => s + m.total_ht, 0)
+  const ventesFacturees = d.ventes_facturees_par_mois.reduce((s, m) => s + m.total_ht, 0)
   const sig = d.signature
 
   return (
@@ -77,12 +121,20 @@ export function DashboardPage() {
       <TitrePage
         titre="Bonjour Bruno"
         action={
-          <Link
-            to="/pre-devis"
-            className="rounded-sm bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95"
-          >
-            + Nouveau pré-devis
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              to="/devis"
+              className="rounded-sm border border-line bg-white px-4 py-2 text-sm font-bold hover:bg-surface"
+            >
+              Tous les devis
+            </Link>
+            <Link
+              to="/pre-devis"
+              className="rounded-sm bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95"
+            >
+              + Nouveau pré-devis
+            </Link>
+          </div>
         }
       >
         Voici où en sont vos devis et vos chantiers.
@@ -94,23 +146,34 @@ export function DashboardPage() {
         <Kpi
           label="Devis en cours"
           valeur={String(enCours)}
-          detail={`${eurosRonds(enCoursHt)} HT en attente`}
+          detail={`${eurosRonds(enCoursHt)} HT · à compléter, envoyés ou relancés`}
         />
         <Kpi
           label="Taux de signature"
           valeur={sig.taux_signature === null ? '—' : pourcent(sig.taux_signature)}
           detail={`${sig.signes} signés sur ${sig.reponses} réponses · ${sig.total_devis} devis`}
         />
-        <Kpi label="CA prévu (signé)" valeur={eurosRonds(caSigne)} detail="HT, depuis janvier" />
         <Kpi
-          label="CA encaissé"
-          valeur={caEncaisse === undefined ? 'à venir' : eurosRonds(caEncaisse)}
-          detail="HT, d’après la comptabilité"
+          label="Devis signés"
+          valeur={eurosRonds(devisSignes)}
+          detail="Total HT des devis acceptés dans le suivi"
+        />
+        <Kpi
+          label="CA facturé"
+          valeur={eurosRonds(ventesFacturees)}
+          detail="Total HT comptabilisé · paiements non suivis"
         />
       </div>
 
-      <Card titre="Chiffre d’affaires par mois">
+      <BrouillonsRecents />
+
+      <Card titre="Devis et ventes par mois">
         <GraphiqueCA d={d} />
+        <p className="mt-3 text-xs leading-relaxed text-muted">
+          Signé = accepté par le client ; envoyé/relancé = en attente de réponse. Ces devis sont
+          rangés au mois du devis. Les ventes facturées sont rangées au mois de l’écriture comptable.
+          Facturé ne signifie pas payé : les encaissements reçus ne sont pas suivis ici.
+        </p>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -142,14 +205,17 @@ export function DashboardPage() {
           <ul className="divide-y divide-line">
             {d.devis_recents.map((v) => (
               <li key={v.numero} className="flex justify-between gap-3 py-2 text-sm">
-                <div>
+                <Link
+                  to={`/devis/${encodeURIComponent(v.numero)}`}
+                  className="min-w-0 hover:text-brand"
+                >
                   <p className="font-bold">
                     {v.client} · {euros(v.montant_ht)} HT
                   </p>
                   <p className="text-muted">
                     {v.numero} · {v.objet} · {date(v.date_devis)}
                   </p>
-                </div>
+                </Link>
                 <StatutBadge statut={v.statut} />
               </li>
             ))}

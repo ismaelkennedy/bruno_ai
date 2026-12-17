@@ -40,5 +40,8 @@ CREATE TABLE IF NOT EXISTS pre_devis_lignes (
 
 CREATE INDEX IF NOT EXISTS pre_devis_statut ON pre_devis (statut, cree_le DESC);
 
+ALTER TABLE pre_devis
+    ADD COLUMN IF NOT EXISTS modifie_le TIMESTAMPTZ NOT NULL DEFAULT now();
+
 ALTER TABLE pre_devis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pre_devis_lignes ENABLE ROW LEVEL SECURITY;

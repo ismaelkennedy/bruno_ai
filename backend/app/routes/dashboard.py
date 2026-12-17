@@ -11,12 +11,12 @@ from backend.app.schemas.dashboard import Dashboard
 router = APIRouter(tags=["Tableau de bord"])
 
 # Numéro de chaque requête dans dashboard.sql
-TAUX_SIGNATURE, DEVIS_EN_COURS, CA_SIGNE, A_VERIFIER, CHANTIERS = 1, 2, 3, 4, 5
+TAUX_SIGNATURE, DEVIS_EN_COURS, DEVIS_SIGNES, A_VERIFIER, CHANTIERS, DEVIS_EN_ATTENTE = 1, 2, 3, 4, 5, 6
 # Numéro de chaque requête dans api.sql
-DEVIS_RECENTS, CA_FACTURE = 1, 2
+DEVIS_RECENTS, VENTES_FACTUREES = 1, 2
 
 
-def construire_dashboard(resultats, devis_recents, ca_facture=None):
+def construire_dashboard(resultats, devis_recents, ventes_facturees=None):
     """Assemble le tableau de bord à partir des lignes renvoyées par chaque requête."""
     chantiers = resultats[CHANTIERS]
     cette_semaine = bool(chantiers and chantiers[0]["cette_semaine"])
@@ -24,10 +24,9 @@ def construire_dashboard(resultats, devis_recents, ca_facture=None):
     limites = [
         "Le taux de signature ne compte que les devis signés ou refusés : "
         "les autres n'ont pas encore de réponse connue.",
-        "Le chiffre d'affaires signé est rangé au mois du devis : "
-        "la date de signature n'est pas connue.",
-        "Le chiffre d'affaires « encaissé » est celui des factures de vente de la comptabilité (HT) : "
-        "les virements bancaires ne sont pas fiables (sens ou montant à vérifier sur beaucoup d'entre eux).",
+        "Les devis signés et en attente sont rangés au mois du devis ; la date de signature n'est pas connue.",
+        "Les ventes facturées viennent du journal comptable 706, au mois de l'écriture ; cela ne prouve pas le paiement.",
+        "Les encaissements réels ne sont pas suivis : les écritures bancaires ne sont pas assez fiables.",
     ]
     if chantiers and not cette_semaine:
         limites.append(
@@ -37,8 +36,9 @@ def construire_dashboard(resultats, devis_recents, ca_facture=None):
     return Dashboard(
         signature=resultats[TAUX_SIGNATURE][0],
         en_cours=resultats[DEVIS_EN_COURS],
-        ca_signe_par_mois=resultats[CA_SIGNE],
-        ca_encaisse_par_mois=ca_facture,
+        devis_signes_par_mois=resultats[DEVIS_SIGNES],
+        devis_en_attente_par_mois=resultats[DEVIS_EN_ATTENTE],
+        ventes_facturees_par_mois=ventes_facturees or [],
         a_verifier=resultats[A_VERIFIER][0],
         chantiers_semaine=chantiers,
         devis_recents=devis_recents,
@@ -48,9 +48,9 @@ def construire_dashboard(resultats, devis_recents, ca_facture=None):
 
 @router.get("/dashboard", response_model=Dashboard, summary="Chiffres du tableau de bord")
 def dashboard():
-    """Devis en cours, taux de signature, chiffre d'affaires signé par mois,
+    """Devis en cours, taux de signature, devis signés/en attente et ventes facturées,
     devis à vérifier, chantiers de la semaine et devis récents."""
     resultats = {numero: lire(requete) for numero, requete in requetes("dashboard.sql").items()}
     devis_recents = lire(requetes("api.sql")[DEVIS_RECENTS])
-    ca_facture = lire(requetes("api.sql")[CA_FACTURE])
-    return construire_dashboard(resultats, devis_recents, ca_facture)
+    ventes_facturees = lire(requetes("api.sql")[VENTES_FACTUREES])
+    return construire_dashboard(resultats, devis_recents, ventes_facturees)

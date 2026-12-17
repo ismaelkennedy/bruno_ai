@@ -20,13 +20,22 @@ WHERE statut IN ('à compléter', 'envoyé', 'relancé')
 GROUP BY statut
 ORDER BY total_ht DESC;
 
--- 3. Chiffre d'affaires signé par mois
+-- 3. Devis signés par mois
 -- Le mois est celui du devis : la date de signature n'est pas connue.
 SELECT to_char(date_devis, 'YYYY-MM') AS mois,
        count(*) AS nombre,
        sum(montant_ht) AS total_ht
 FROM devis
 WHERE statut = 'signé'
+GROUP BY mois
+ORDER BY mois;
+
+-- 6. Devis envoyés ou relancés en attente de réponse, par mois du devis
+SELECT to_char(date_devis, 'YYYY-MM') AS mois,
+       count(*) AS nombre,
+       sum(montant_ht) AS total_ht
+FROM devis
+WHERE statut IN ('envoyé', 'relancé')
 GROUP BY mois
 ORDER BY mois;
 

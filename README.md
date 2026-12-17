@@ -39,6 +39,15 @@ reste à relire et valider par Bruno. La dictée directe enregistre depuis le
 navigateur puis envoie l'audio à l'API locale pour transcription par Whisper ;
 aucun service de reconnaissance vocale tiers n'est utilisé.
 
+Pendant la génération, l'écran Pré-devis affiche les étapes signalées par l'API.
+L'analyse du modèle peut prendre le plus de temps ; aucun pourcentage fictif
+n'est affiché.
+
+Chaque pré-devis généré est enregistré et peut être retrouvé depuis le tableau
+de bord ou la liste Pré-devis. Les corrections doivent être enregistrées avant
+de quitter la fiche. Les devis historiques du tableau de bord ouvrent une fiche
+reconstituée à partir des données importées ; elle ne remplace pas le PDF original.
+
 ## Vérifier l'état de l'outil
 
 Ouvrir **État de l'outil** dans le menu pour contrôler PostgreSQL, Neo4j, les
@@ -50,3 +59,8 @@ posées dans la page Référentiel utilisent encore cette API externe.
 Un statut opérationnel confirme la disponibilité des services, pas la justesse
 métier des règles ni la qualité d'un devis. Il faut toujours relire et tester
 les calculs avec un cas fictif.
+
+Le tableau de bord distingue les devis signés, les devis envoyés/relancés et les
+ventes facturées du journal comptable. Une vente facturée ne prouve pas qu'elle
+a été payée : les encaissements bancaires ne sont pas rapprochés. La page
+**Tous les devis** sépare les pré-devis des devis du suivi commercial.

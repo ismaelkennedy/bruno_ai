@@ -8,22 +8,28 @@ export const arrondi = (n: number) => Math.round(n * 100) / 100
 export const totalLigne = (l: Pick<LignePreDevis, 'quantite' | 'prix_unitaire_ht'>) =>
   arrondi(l.quantite * l.prix_unitaire_ht)
 
+export const totalLigneAvecPose = (l: LignePreDevis) =>
+  arrondi(totalLigne(l) + (l.pose_ht ?? 0))
+
 export type Totaux = {
   ht: number
   parTaux: { taux: TauxTva; base_ht: number; tva: number }[] // une ligne par taux présent
   tva: number
-  ttc: number
+  ttc: number | null
   tvaAConfirmer: number // nombre de lignes sans TVA choisie
+  poseAConfirmer: number
 }
 
 export function calculerTotaux(lignes: LignePreDevis[]): Totaux {
   const bases = new Map<TauxTva, number>()
   let ht = 0
   let tvaAConfirmer = 0
+  let poseAConfirmer = 0
 
   for (const l of lignes) {
-    const total = totalLigne(l)
+    const total = totalLigneAvecPose(l)
     ht += total
+    if (l.pose_ht === null) poseAConfirmer++
     if (l.tva === null) tvaAConfirmer++
     else bases.set(l.tva, (bases.get(l.tva) ?? 0) + total)
   }
@@ -34,5 +40,13 @@ export function calculerTotaux(lignes: LignePreDevis[]): Totaux {
 
   const tva = arrondi(parTaux.reduce((s, t) => s + t.tva, 0))
   ht = arrondi(ht)
-  return { ht, parTaux, tva, ttc: arrondi(ht + tva), tvaAConfirmer }
+  const complet = lignes.length > 0 && tvaAConfirmer === 0 && poseAConfirmer === 0
+  return {
+    ht,
+    parTaux,
+    tva,
+    ttc: complet ? arrondi(ht + tva) : null,
+    tvaAConfirmer,
+    poseAConfirmer,
+  }
 }
