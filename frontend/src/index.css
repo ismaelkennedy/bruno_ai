@@ -30,6 +30,31 @@
 
   /* Typographie : DM Sans (police variable, servie par notre site via @fontsource) */
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+
+  /* Animations du panneau « À faire » (classes animate-glisser et animate-monter).
+     Utilisées avec motion-safe: pour respecter le réglage « réduire les animations ». */
+  --animate-glisser: glisser 300ms ease-out;
+  --animate-monter: monter 250ms ease-out;
+
+  @keyframes glisser {
+    from {
+      transform: translateX(100%);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+
+  @keyframes monter {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
 }
 
 @layer base {
