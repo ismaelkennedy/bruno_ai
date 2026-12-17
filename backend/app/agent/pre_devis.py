@@ -4,16 +4,18 @@ Ordre des étapes :
 1. les regex (extraction.py) lisent les informations à forme fixe de la note : sûr et vérifiable ;
 2. Claude lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
 3. on compare les deux : un désaccord devient une question pour Bruno, jamais un choix au hasard ;
-4. le graphe donne les majorations déclenchées par le chantier ;
-5. la TVA de chaque ligne est décidée par un arbre de décision (tva.py) avec les règles du graphe.
+4. le graphe donne les majorations déclenchées par le chantier ; la pose est chiffrée
+   avec les temps du référentiel, majorations comprises (chiffrage.py) ;
+5. la TVA de chaque ligne est décidée par un arbre de décision (tva.py) avec les règles du graphe,
+   puis les totaux HT, TVA par taux et TTC sont calculés.
 """
 import json
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
-from backend.app.agent import tva
+from backend.app.agent import chiffrage, tva
 from backend.app.agent.extraction import extraire, faits_pour_claude, type_ouvrage
-from backend.app.rag.rag import demander, lire, lire_tarifs
+from backend.app.rag.rag import demander, lire, lire_forfait_pose, lire_tarifs
 
 # Les majorations de pose déclenchées par les contraintes du chantier (étage sans ascenseur…)
 _MAJORATIONS_QUERY = """
@@ -31,6 +33,7 @@ _REGLES_QUERY = """
     OPTIONAL MATCH (r:Regle)-[:S_APPLIQUE_A]->(c)
     RETURN p.ref AS ref, c.nom AS categorie,
            p.valeur_thermique AS valeur_thermique, p.mesure_thermique AS mesure_thermique,
+           p.temps_pose_h AS temps_pose_h, p.taux_horaire_ht AS taux_horaire_ht,
            collect(DISTINCT CASE WHEN r IS NULL THEN null ELSE {
                code: r.code,
                type_regle: r.type_regle,
@@ -63,6 +66,7 @@ def pre_devis(
     demander_fn=None,
     lire_fn=None,
     tarifs_fn=None,
+    forfait_fn=None,
 ):
     """Return a cautious draft; uncertain prices and VAT require human review."""
     if not isinstance(note, str) or not note.strip():
@@ -71,6 +75,7 @@ def pre_devis(
     demander_fn = demander_fn or demander
     lire_fn = lire_fn or lire
     tarifs_fn = tarifs_fn or lire_tarifs
+    forfait_fn = forfait_fn or lire_forfait_pose
 
     tarifs = tarifs_fn()
     if not tarifs:
@@ -154,6 +159,7 @@ def pre_devis(
         }
 
     lignes = []
+    produits_ref = []  # ce que le graphe sait du produit de référence de chaque ligne
     for tarif, quantite in selections:
         produit = tarif["produit"]
         prix = Decimal(str(tarif["prix_vente_ht"]))
@@ -196,18 +202,35 @@ def pre_devis(
             "regles_candidates": regles_candidates,
             "tva": None,
             "source_tva": None,
-            "_produit_referentiel": lien_regles or None,
         })
+        produits_ref.append(lien_regles or None)
 
     # 3. Comparer Claude et les regex
     age, usage = _comparer_age_et_usage(age, usage, faits, questions)
     _comparer_quantites(lignes, faits, questions)
     _questions_du_chantier(faits, questions)
 
-    # 4. Les majorations de pose : les règles viennent du graphe, pas du code
+    # 4. La pose et ses majorations : temps, taux horaire et pourcentages viennent du graphe
     majorations = []
     if faits["contraintes"]:
         majorations = lire_fn(_MAJORATIONS_QUERY, codes=faits["contraintes"])
+    majorations = chiffrage.chiffrer_pose(lignes, produits_ref, majorations)
+    for ligne in lignes:
+        if ligne["pose"] is None:
+            _ajouter_question(
+                questions,
+                f"Pose de {ligne['ref']} : pas de temps de pose dans le référentiel. "
+                "Combien d'heures prévoir ?",
+            )
+    # Le forfait habituel de Bruno (ses vrais devis) face au temps de pose estimé
+    pose_vs_forfait = chiffrage.comparer_au_forfait(lignes, forfait_fn()) if lignes else None
+    if pose_vs_forfait:
+        _ajouter_question(questions, chiffrage.message_forfait(pose_vs_forfait))
+    elif any(ligne["pose"] for ligne in lignes):
+        _ajouter_question(
+            questions,
+            "Pose estimée avec les temps du référentiel : à ajuster si besoin.",
+        )
 
     if age is None:
         _ajouter_question(questions, "Quel âge a le bâtiment ?")
@@ -215,7 +238,7 @@ def pre_devis(
         _ajouter_question(questions, "Le chantier concerne-t-il un logement ou un local ?")
 
     # 5. La TVA : arbre de décision du code, taux et seuils du graphe
-    _appliquer_tva(lignes, age, usage, faits, lire_fn, questions)
+    _appliquer_tva(lignes, produits_ref, age, usage, faits, lire_fn, questions)
 
     return {
         "statut": "brouillon",
@@ -223,16 +246,16 @@ def pre_devis(
         "usage": usage,
         "lignes": lignes,
         "majorations": majorations,
-        "totaux": tva.totaux(lignes),
+        "totaux": chiffrage.totaux(lignes),
+        "pose_vs_forfait": pose_vs_forfait,
         "chantier": {cle: valeur for cle, valeur in faits.items() if cle != "ouvrages"},
         "ouvrages_lus": faits["ouvrages"],
         "questions": questions,
     }
 
 
-def _appliquer_tva(lignes, age, usage, faits, lire_fn, questions):
-    """Donne à chaque ligne son taux, la règle source et ce qui reste à vérifier."""
-    produits = [ligne.pop("_produit_referentiel") for ligne in lignes]
+def _appliquer_tva(lignes, produits, age, usage, faits, lire_fn, questions):
+    """Donne à chaque ligne son taux, la règle source, ses montants et ce qui reste à vérifier."""
     if not lignes:
         return
     regles_contexte = {
@@ -249,14 +272,9 @@ def _appliquer_tva(lignes, age, usage, faits, lire_fn, questions):
             regles_contexte=regles_contexte, lien_referentiel=ligne["lien_referentiel"],
         )
         ligne.update(decision)
+        chiffrage.montants_tva(ligne)
         if decision["tva"] is None:
-            ligne["montant_tva"] = ligne["total_ttc"] = None
             _ajouter_question(questions, f"TVA de {ligne['ref']} : {decision['tva_raison']}")
-        else:
-            montant = (Decimal(str(ligne["total_ht"])) * Decimal(str(decision["tva"])) / 100
-                       ).quantize(Decimal("0.01"), ROUND_HALF_UP)
-            ligne["montant_tva"] = float(montant)
-            ligne["total_ttc"] = float(Decimal(str(ligne["total_ht"])) + montant)
         for point in decision["tva_a_confirmer"]:
             _ajouter_question(questions, f"TVA de {ligne['ref']} : {point}")
 
@@ -341,6 +359,49 @@ def _questions_du_chantier(faits, questions):
         _ajouter_question(questions, f"Point laissé en suspens dans la note : « {doute} »")
 
 
+def _euros(valeur):
+    if valeur is None:
+        return "à compléter"
+    return f"{valeur:,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def afficher(brouillon):
+    """Le pré-devis en clair, comme Bruno le relirait."""
+    t = brouillon["totaux"]
+    print(f"Bâtiment : {brouillon['age_batiment_annees'] or '?'} ans, usage : {brouillon['usage']}")
+    print("\nLignes :")
+    for l in brouillon["lignes"]:
+        tva_ligne = f"{l['tva']:g} % ({l['source_tva']})" if l["tva"] is not None else "TVA à confirmer"
+        print(f"  {l['quantite']:>3} x {l['designation']:<32} fourniture {_euros(l['total_ht']):>13}"
+              f"  pose {_euros(l['pose_ht']):>13}  {tva_ligne}")
+    for m in brouillon["majorations"]:
+        print(f"  Majoration {m['code']} : +{m['majoration_pose_pct']:g} % de pose = {_euros(m['montant_ht'])}")
+    print(f"\nFourniture HT {_euros(t['fourniture_ht'])} | Pose HT {_euros(t['pose_ht'])} "
+          f"| Total HT {_euros(t['total_ht'])}")
+    for v in t["tva_par_taux"]:
+        print(f"TVA {v['taux']:g} % sur {_euros(v['base_ht'])} : {_euros(v['montant_tva'])}")
+    print(f"TOTAL TTC : {_euros(t['total_ttc'])}")
+    print(f"\nQuestions pour Bruno ({len(brouillon['questions'])}) :")
+    for q in brouillon["questions"]:
+        print(f"  - {q}")
+
+
 if __name__ == "__main__":
-    note = "Maison de 1978. Une baie coulissante alu 240."
-    print(json.dumps(pre_devis(note), indent=2, ensure_ascii=False))
+    # Essai réel : uv run python -m backend.app.agent.pre_devis data/05-Notes-de-chantier/<note>.txt
+    # Chaque note = un appel payant à Claude. Ajouter --json pour la sortie brute.
+    import sys
+    import time
+    from pathlib import Path
+
+    fichiers = [a for a in sys.argv[1:] if a != "--json"]
+    if not fichiers:
+        sys.exit("Donner au moins un fichier de note.")
+    for fichier in fichiers:
+        print(f"\n===== {Path(fichier).name}")
+        debut = time.perf_counter()
+        brouillon = pre_devis(Path(fichier).read_text(encoding="utf-8"))
+        if "--json" in sys.argv:
+            print(json.dumps(brouillon, indent=2, ensure_ascii=False))
+        else:
+            afficher(brouillon)
+        print(f"\n(pré-devis prêt en {time.perf_counter() - debut:.1f} s)")
