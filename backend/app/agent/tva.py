@@ -14,7 +14,6 @@ Principe : jamais de 5,5 % sans preuve de performance. Sans preuve, on reste à 
 le taux qui vaut pour tous les travaux d'amélioration d'un logement de plus de 2 ans.
 """
 import operator
-from decimal import ROUND_HALF_UP, Decimal
 
 RENOVATION = "RENOVATION_SANS_CRITERE_RGE"
 TAUX_NORMAL = "NEUF_LOCAL_PROFESSIONNEL_AGENCEMENT"
@@ -121,31 +120,3 @@ def decider(*, age, usage, produit, regles_contexte, lien_referentiel=None):
         a_confirmer,
     )
 
-
-def totaux(lignes):
-    """Totaux du devis, avec la TVA ventilée par taux comme l'exige une facture.
-
-    Tant qu'une ligne n'a pas de taux, la TVA et le TTC restent inconnus : pas de total faux.
-    """
-    centime = Decimal("0.01")
-    total_ht = sum((Decimal(str(ligne["total_ht"])) for ligne in lignes), Decimal("0"))
-    bases = {}
-    for ligne in lignes:
-        if ligne["tva"] is not None:
-            bases.setdefault(ligne["tva"], Decimal("0"))
-            bases[ligne["tva"]] += Decimal(str(ligne["total_ht"]))
-
-    par_taux = [
-        {"taux": taux, "base_ht": float(base.quantize(centime, ROUND_HALF_UP)),
-         "montant_tva": float((base * Decimal(str(taux)) / 100).quantize(centime, ROUND_HALF_UP))}
-        for taux, base in sorted(bases.items())
-    ]
-    complet = bool(lignes) and all(ligne["tva"] is not None for ligne in lignes)
-    total_tva = sum((Decimal(str(t["montant_tva"])) for t in par_taux), Decimal("0"))
-    return {
-        "total_ht": float(total_ht.quantize(centime, ROUND_HALF_UP)),
-        "tva_par_taux": par_taux,
-        "total_tva": float(total_tva) if complet else None,
-        "total_ttc": float((total_ht + total_tva).quantize(centime, ROUND_HALF_UP)) if complet else None,
-        "tva_complete": complet,
-    }

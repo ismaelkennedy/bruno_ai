@@ -1,5 +1,5 @@
 """Arbre de décision de la TVA, avec les vraies règles du référentiel."""
-from backend.app.agent.tva import decider, totaux
+from backend.app.agent.tva import decider
 
 RGE_FEN = {"code": "RGE-FEN-01", "type_regle": "tva", "seuil_operateur": "<=", "seuil_valeur": 1.3,
            "taux_tva": 5.5, "condition": "logement > 2 ans avec Uw <= 1.30 W/m²K et Sw >= 0.3"}
@@ -74,16 +74,3 @@ def test_regle_absente_du_graphe_pas_de_taux_invente():
     d = tva(usage="local", contextes={})
     assert d["tva"] is None and "introuvable" in d["tva_raison"]
 
-
-def test_totaux_ventiles_par_taux():
-    lignes = [{"total_ht": 1000.0, "tva": 5.5}, {"total_ht": 200.0, "tva": 20.0},
-              {"total_ht": 300.0, "tva": 5.5}]
-    t = totaux(lignes)
-    assert t["tva_par_taux"] == [{"taux": 5.5, "base_ht": 1300.0, "montant_tva": 71.5},
-                                 {"taux": 20.0, "base_ht": 200.0, "montant_tva": 40.0}]
-    assert (t["total_ht"], t["total_tva"], t["total_ttc"]) == (1500.0, 111.5, 1611.5)
-
-
-def test_totaux_incomplets_pas_de_ttc_faux():
-    t = totaux([{"total_ht": 1000.0, "tva": 5.5}, {"total_ht": 500.0, "tva": None}])
-    assert t["total_ttc"] is None and t["tva_complete"] is False

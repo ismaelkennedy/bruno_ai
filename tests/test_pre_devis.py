@@ -3,7 +3,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from backend.app.agent import pre_devis as module_pre_devis
 from backend.app.agent.pre_devis import pre_devis
+
+
+@pytest.fixture(autouse=True)
+def sans_forfait_en_base(monkeypatch):
+    """Les tests ne lisent pas la base : pas de forfait, sauf si un test en donne un."""
+    monkeypatch.setattr(module_pre_devis, "lire_forfait_pose", lambda: None)
 
 
 def tarif(**overrides):
@@ -140,7 +147,7 @@ def test_pasquier_majoration_du_graphe_et_quantite_contredite():
     note_envoyee = claude.call_args.args[0]
     assert "Étage : 3." in note_envoyee and "Sans ascenseur." in note_envoyee
     # La majoration vient du graphe, avec son code de règle
-    assert resultat["majorations"] == [MAJORATION_ACCES]
+    assert resultat["majorations"] == [{**MAJORATION_ACCES, "montant_ht": None}]
     assert resultat["chantier"]["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]
     # Le désaccord sur la quantité est une question, pas un choix
     assert any("la note indique 4, le brouillon 3" in q for q in resultat["questions"])
@@ -195,11 +202,12 @@ def graphe_tva(requete, **parametres):
     if "APPARTIENT_A" in requete:
         return [{"ref": "VR-ELEC-SOMFY-09", "categorie": "Volets Roulants",
                  "valeur_thermique": 0.25, "mesure_thermique": "Delta R",
+                 "temps_pose_h": 2.0, "taux_horaire_ht": 55.0,
                  "regles": [REGLE_VOLET]}]
     return []
 
 
-def test_gaudin_tva_reduite_avec_totaux_et_attestation():
+def test_gaudin_pose_tva_reduite_totaux_et_attestation():
     resultat = pre_devis(
         "Mme Gaudin, maison de 1978. 3 VR élec.",
         demander_fn=Mock(return_value=demande(
@@ -209,12 +217,16 @@ def test_gaudin_tva_reduite_avec_totaux_et_attestation():
     )
     ligne = resultat["lignes"][0]
     assert ligne["tva"] == 5.5 and ligne["source_tva"] == "RGE-VOLET-04"
-    assert ligne["montant_tva"] == 81.68 and ligne["total_ttc"] == 1566.68
+    # Pose : 3 volets x 2 h x 55 €/h = 330 €, sans majoration
+    assert ligne["pose_ht"] == 330.0 and ligne["total_ligne_ht"] == 1815.0
+    # TVA 5,5 % sur fourniture + pose : 1815 x 5,5 % = 99,83 €
+    assert ligne["montant_tva"] == 99.83 and ligne["total_ttc"] == 1914.83
     assert "Delta R 0,25 respecte > 0,22" in ligne["tva_raison"]
     assert resultat["totaux"] == {
-        "total_ht": 1485.0,
-        "tva_par_taux": [{"taux": 5.5, "base_ht": 1485.0, "montant_tva": 81.68}],
-        "total_tva": 81.68, "total_ttc": 1566.68, "tva_complete": True,
+        "fourniture_ht": 1485.0, "pose_ht": 330.0, "total_ht": 1815.0,
+        "tva_par_taux": [{"taux": 5.5, "base_ht": 1815.0, "montant_tva": 99.83}],
+        "total_tva": 99.83, "total_ttc": 1914.83,
+        "pose_complete": True, "tva_complete": True,
     }
     # La performance vient du produit de référence : Bruno doit le vérifier
     assert any("fiche technique" in q for q in resultat["questions"])
@@ -232,3 +244,62 @@ def test_local_commercial_au_taux_normal():
     assert resultat["lignes"][0]["tva"] == 20.0
     assert resultat["lignes"][0]["source_tva"] == "TVA-NEUF-AGENC-06"
     assert not any("attestation" in q for q in resultat["questions"])
+
+
+def test_majoration_etage_chiffree_en_euros():
+    def graphe(requete, **parametres):
+        if "SE_DECLENCHE_SI" in requete:
+            return [MAJORATION_ACCES]
+        return graphe_tva(requete, **parametres)
+
+    resultat = pre_devis(
+        "Appart 3e étage sans ascenseur, maison de 1978. 3 VR élec.",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe,
+    )
+    pose = resultat["lignes"][0]["pose"]
+    # 330 € de pose + 15 % (étage sans ascenseur) = 379,50 €
+    assert (pose["base_ht"], pose["majoration_pct"], pose["montant_ht"]) == (330.0, 15.0, 379.5)
+    assert resultat["majorations"][0]["montant_ht"] == 49.5
+
+
+def test_produit_sans_temps_de_pose_pas_de_total_faux():
+    resultat = pre_devis(
+        "Maison de 1978. 2 volets battants bois.",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "VB-BOIS", "quantite": 2}])),
+        tarifs_fn=lambda: [tarif(produit="VB-BOIS", designation="Volet battant bois",
+                                 prix_vente_ht=Decimal("380.00"), ref_referentiel=None,
+                                 lien_referentiel="sans équivalent")],
+        lire_fn=graphe_tva,
+    )
+    ligne = resultat["lignes"][0]
+    assert ligne["pose_ht"] is None and ligne["tva"] == 10.0 and ligne["total_ttc"] is None
+    assert resultat["totaux"]["total_ttc"] is None and resultat["totaux"]["pose_complete"] is False
+    assert any("Combien d'heures" in q for q in resultat["questions"])
+
+
+def test_affichage_lisible_du_pre_devis(capsys):
+    from backend.app.agent.pre_devis import afficher
+    afficher(pre_devis(
+        "Mme Gaudin, maison de 1978. 3 VR élec.",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    ))
+    sortie = capsys.readouterr().out
+    assert "TOTAL TTC : 1 914,83 €" in sortie
+
+
+def test_forfait_de_bruno_compare_a_la_pose_estimee():
+    resultat = pre_devis(
+        "Maison de 1978. 3 VR élec.",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe_tva,
+        forfait_fn=lambda: {"montant_ht": 780.0, "devis": 3, "sur": 4},
+    )
+    # 6 h de pose = 330 € ; le forfait de 780 € paie 14,2 h : 450 € au-dessus
+    assert resultat["pose_vs_forfait"]["heures_payees_par_forfait"] == 14.2
+    assert resultat["pose_vs_forfait"]["ecart_ht"] == -450.0
+    assert any("450 € au-dessus de l'estimation" in q for q in resultat["questions"])

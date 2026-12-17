@@ -1,13 +1,23 @@
 """Connections to the catalog databases and the Anthropic language model."""
+import base64
 import json
 import os
+import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import anthropic
 import psycopg
+import truststore
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 from psycopg.rows import dict_row
+
+# Vérifier les certificats avec le magasin du système (trousseau macOS, Windows, Linux).
+# La vérification reste active : on fait seulement confiance aux mêmes autorités que
+# le navigateur, ce qui marche aussi derrière un proxy d'entreprise ou d'école.
+truststore.inject_into_ssl()
 
 ROOT = Path(__file__).resolve().parents[3]
 _DEMAND_TOOL = "extract_quote_request"
@@ -22,7 +32,15 @@ def _environment(name):
 
 
 def lire(requete, **parametres):
-    """Run a read query against Neo4j and return rows as dictionaries."""
+    """Run a read query against Neo4j and return rows as dictionaries.
+
+    NEO4J_ACCES=https passe par l'API HTTPS de Neo4j (port 443) au lieu du protocole
+    bolt (port 7687), souvent bloqué sur les réseaux d'entreprise ou d'école.
+    """
+    load_dotenv(ROOT / ".env")
+    if os.getenv("NEO4J_ACCES", "bolt").lower() == "https":
+        return _lire_https(requete, parametres)
+
     uri = _environment("NEO4J_URI")
     user = _environment("NEO4J_USER")
     password = _environment("NEO4J_PASSWORD")
@@ -34,6 +52,33 @@ def lire(requete, **parametres):
                 record.data()
                 for record in session.run(requete, **parametres)
             ]
+
+
+def _lire_https(requete, parametres):
+    """Même requête Cypher, envoyée à l'API HTTPS Query de Neo4j (v2)."""
+    hote = re.sub(r"^[a-z0-9+]+://", "", _environment("NEO4J_URI")).split(":")[0].split("/")[0]
+    base = os.getenv("NEO4J_DATABASE") or hote.split(".")[0]  # Aura : l'identifiant de l'instance
+    identifiants = f"{_environment('NEO4J_USER')}:{_environment('NEO4J_PASSWORD')}"
+    demande = urllib.request.Request(
+        f"https://{hote}/db/{base}/query/v2",
+        data=json.dumps({"statement": requete, "parameters": parametres}).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Basic " + base64.b64encode(identifiants.encode()).decode(),
+        },
+    )
+    try:
+        with urllib.request.urlopen(demande, timeout=30) as reponse:
+            corps = json.load(reponse)
+    except urllib.error.HTTPError as erreur:
+        corps = json.loads(erreur.read() or b"{}")
+        if not corps.get("errors"):
+            raise RuntimeError(f"Neo4j HTTPS : erreur {erreur.code}") from erreur
+    if corps.get("errors"):
+        raise RuntimeError(f"Neo4j HTTPS : {corps['errors'][0].get('message')}")
+    donnees = corps["data"]
+    return [dict(zip(donnees["fields"], valeurs)) for valeurs in donnees["values"]]
 
 
 def lire_tarifs():
@@ -56,6 +101,27 @@ def lire_tarifs():
         with conn.cursor(row_factory=dict_row) as cursor:
             cursor.execute(requete)
             return [dict(row) for row in cursor.fetchall()]
+
+
+def lire_forfait_pose():
+    """Le forfait de pose que Bruno facture le plus souvent sur ses devis (table devis_pdf)."""
+    database_url = os.getenv("DATABASE_URL") or _environment("DATABASE_URL")
+    requete = """
+        SELECT pose_ht AS montant_ht, count(*) AS devis,
+               (SELECT count(*) FROM devis_pdf WHERE pose_ht IS NOT NULL) AS sur
+        FROM devis_pdf
+        WHERE pose_ht IS NOT NULL
+        GROUP BY pose_ht
+        ORDER BY devis DESC, pose_ht
+        LIMIT 1
+    """
+    with psycopg.connect(database_url, connect_timeout=15, prepare_threshold=None) as conn:
+        with conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(requete)
+            ligne = cursor.fetchone()
+    if not ligne:
+        return None
+    return {"montant_ht": float(ligne["montant_ht"]), "devis": ligne["devis"], "sur": ligne["sur"]}
 
 
 def demander(note, catalogue):
