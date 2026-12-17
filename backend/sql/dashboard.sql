@@ -40,3 +40,20 @@ SELECT
                       OR statut = 'inconnu'
                       OR tva IS NULL)        AS devis_a_verifier
 FROM devis;
+
+-- 5. Chantiers de la semaine
+-- Si rien n'est prévu cette semaine : la prochaine semaine prévue, sinon la dernière du planning.
+-- Quand cette_semaine est faux, il faut afficher le numéro de la semaine à l'écran.
+WITH choix AS (
+  SELECT coalesce(
+    min(date_pose) FILTER (WHERE date_pose >= date_trunc('week', current_date)),
+    max(date_pose)) AS jour
+  FROM poses
+)
+SELECT p.semaine, p.date_pose, p.jour, p.equipe, c.nom AS client, p.ville,
+       p.ouvrage, p.heures_prevues, p.double_affectation,
+       date_trunc('week', p.date_pose) = date_trunc('week', current_date) AS cette_semaine
+FROM poses p
+JOIN clients c ON c.id = p.client_id
+JOIN choix ON date_trunc('week', p.date_pose) = date_trunc('week', choix.jour)
+ORDER BY p.date_pose, p.equipe;
