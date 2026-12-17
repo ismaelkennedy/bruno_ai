@@ -16,7 +16,7 @@ def test_requetes_de_l_equipe_decoupees():
     # Le nombre de requêtes de chaque fichier de backend/sql/
     assert sorted(requetes("dashboard.sql")) == [1, 2, 3, 4, 5]
     assert sorted(requetes("alertes.sql")) == [1, 2, 3, 4, 5, 6, 7]
-    assert sorted(requetes("api.sql")) == [1]
+    assert sorted(requetes("api.sql")) == [1, 2]
     assert requetes("dashboard.sql")[1].startswith("-- 1. Taux de signature")
 
 
@@ -166,3 +166,10 @@ def test_alertes_au_format_du_front():
     assert json["devis_sans_reponse"][0]["montant_ht"] == 17380.0
     assert json["heures_depassees"][0]["date_pose"] == "2026-01-07"
     assert json["tva_sans_attestation"][0]["risque_tva"] == 1122.3
+
+
+def test_dashboard_ca_facture_par_mois():
+    ca = [{"mois": "2026-02", "total_ht": Decimal("26509.05")}]
+    json = construire_dashboard(resultats_dashboard([]), DEVIS_RECENTS, ca).model_dump(mode="json")
+    assert json["ca_encaisse_par_mois"] == [{"mois": "2026-02", "total_ht": 26509.05}]
+    assert any("factures de vente" in limite for limite in json["limites"])
