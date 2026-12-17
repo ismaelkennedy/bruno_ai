@@ -35,18 +35,20 @@ export function Button({
 }
 
 export function Card({
+  id,
   titre,
   action,
   children,
   className = '',
 }: {
+  id?: string
   titre?: ReactNode
   action?: ReactNode
   children: ReactNode
   className?: string
 }) {
   return (
-    <section className={`rounded-md border border-line bg-white p-5 ${className}`}>
+    <section id={id} className={`rounded-md border border-line bg-white p-5 ${className}`}>
       {(titre || action) && (
         <header className="mb-4 flex items-center justify-between gap-3">
           {titre && <h2 className="font-bold">{titre}</h2>}
