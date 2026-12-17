@@ -67,9 +67,120 @@ CREATE TABLE IF NOT EXISTS regles (
     source               TEXT NOT NULL
 );
 
+-- Les différentes écritures d'un même nom : « kpro » -> « KPRO Menuiseries »
+CREATE TABLE IF NOT EXISTS correspondances (
+    alias  TEXT NOT NULL,
+    type   TEXT NOT NULL CHECK (type IN ('client', 'fournisseur', 'produit')),
+    nom    TEXT NOT NULL,
+    PRIMARY KEY (alias, type)
+);
+
+-- La liste de prix personnelle de Bruno, différente du référentiel
+CREATE TABLE IF NOT EXISTS tarifs_perso (
+    produit            TEXT PRIMARY KEY,
+    designation        TEXT NOT NULL,
+    prix_achat_ht      NUMERIC(10, 2) NOT NULL,
+    prix_vente_ht      NUMERIC(10, 2) NOT NULL,
+    prix_approximatif  BOOLEAN NOT NULL,
+    fournisseur        TEXT NOT NULL,
+    mise_a_jour        TEXT,
+    a_verifier         BOOLEAN NOT NULL
+);
+
+-- Les anciens devis PDF, séparés du suivi : un même numéro peut y désigner un autre devis
+CREATE TABLE IF NOT EXISTS devis_pdf (
+    fichier                 TEXT PRIMARY KEY,
+    numero                  TEXT NOT NULL,
+    client_id               INTEGER NOT NULL REFERENCES clients (id),
+    ville                   TEXT NOT NULL,
+    total_ht                NUMERIC(10, 2) NOT NULL,
+    tva                     NUMERIC(4, 1) NOT NULL CHECK (tva IN (5.5, 10, 20)),
+    montant_tva             NUMERIC(10, 2) NOT NULL,
+    total_ttc               NUMERIC(10, 2) NOT NULL,
+    pose_ht                 NUMERIC(10, 2),
+    pose_a_verifier         BOOLEAN NOT NULL,
+    attestation_tva         TEXT NOT NULL,
+    numero_deja_dans_suivi  BOOLEAN NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS devis_pdf_lignes (
+    fichier           TEXT NOT NULL REFERENCES devis_pdf (fichier),
+    ligne             INTEGER NOT NULL,
+    designation       TEXT NOT NULL,
+    quantite          INTEGER NOT NULL CHECK (quantite > 0),
+    prix_unitaire_ht  NUMERIC(10, 2) NOT NULL,
+    total_ht          NUMERIC(10, 2) NOT NULL,
+    PRIMARY KEY (fichier, ligne)
+);
+
+-- Le planning des poses
+CREATE TABLE IF NOT EXISTS poses (
+    id                  INTEGER PRIMARY KEY,
+    semaine             INTEGER NOT NULL,
+    jour                TEXT NOT NULL,
+    date_pose           DATE NOT NULL,       -- calculée avec le numéro de semaine
+    equipe              TEXT NOT NULL,
+    client_id           INTEGER NOT NULL REFERENCES clients (id),
+    ville               TEXT NOT NULL,
+    produit             TEXT NOT NULL REFERENCES tarifs_perso (produit),
+    ouvrage             TEXT NOT NULL,
+    heures_prevues      NUMERIC(5, 1) NOT NULL CHECK (heures_prevues > 0),
+    heures_reelles      NUMERIC(5, 1) CHECK (heures_reelles > 0),
+    note                TEXT,
+    double_affectation  BOOLEAN NOT NULL     -- une même personne sur plusieurs poses ce jour-là
+);
+
+-- La comptabilité : une écriture douteuse est gardée, avec la raison dans « anomalie »
+CREATE TABLE IF NOT EXISTS ecritures_compta (
+    piece_ref       TEXT PRIMARY KEY,
+    journal         TEXT NOT NULL CHECK (journal IN ('vente', 'achat', 'banque')),
+    date_ecriture   DATE NOT NULL,
+    compte          TEXT NOT NULL,
+    compte_libelle  TEXT NOT NULL,
+    libelle         TEXT NOT NULL,
+    debit           NUMERIC(10, 2),
+    credit          NUMERIC(10, 2),
+    client_id       INTEGER REFERENCES clients (id),
+    fournisseur     TEXT,
+    type_piece      TEXT CHECK (type_piece IN ('facture', 'avoir')),
+    anomalie        TEXT
+);
+
+-- Les factures fournisseurs scannées
+CREATE TABLE IF NOT EXISTS factures_fournisseurs (
+    numero        TEXT PRIMARY KEY,
+    fichier       TEXT NOT NULL UNIQUE,
+    fournisseur   TEXT NOT NULL,
+    date_facture  DATE NOT NULL,
+    total_ht      NUMERIC(10, 2) NOT NULL,
+    montant_tva   NUMERIC(10, 2) NOT NULL,
+    total_ttc     NUMERIC(10, 2) NOT NULL,
+    mention       TEXT                       -- écrite sur la facture : « PAYÉ », « voir avoir »
+);
+
+CREATE TABLE IF NOT EXISTS factures_lignes (
+    numero            TEXT NOT NULL REFERENCES factures_fournisseurs (numero),
+    ligne             INTEGER NOT NULL,
+    produit           TEXT NOT NULL REFERENCES tarifs_perso (produit),
+    reference         TEXT NOT NULL,         -- la référence écrite par le fournisseur
+    designation       TEXT NOT NULL,
+    quantite          INTEGER NOT NULL CHECK (quantite > 0),
+    prix_unitaire_ht  NUMERIC(10, 2) NOT NULL,
+    total_ht          NUMERIC(10, 2) NOT NULL,
+    PRIMARY KEY (numero, ligne)
+);
+
 -- Protection Supabase : l'API publique ne peut pas lire ces tables
 ALTER TABLE clients  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE devis    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE produits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE accords  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE regles   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE correspondances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tarifs_perso ENABLE ROW LEVEL SECURITY;
+ALTER TABLE devis_pdf ENABLE ROW LEVEL SECURITY;
+ALTER TABLE devis_pdf_lignes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE poses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ecritures_compta ENABLE ROW LEVEL SECURITY;
+ALTER TABLE factures_fournisseurs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE factures_lignes ENABLE ROW LEVEL SECURITY;

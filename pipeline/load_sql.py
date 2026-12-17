@@ -17,29 +17,43 @@ RACINE = Path(__file__).resolve().parent.parent
 CSV = RACINE / "data" / "processed"
 SCHEMA = RACINE / "backend" / "sql" / "schema.sql"
 
-# Chaque table avec la colonne qui identifie une ligne
-CLES = {"clients": "nom", "produits": "ref", "accords": "fournisseur",
-        "regles": "code", "devis": "numero"}
+# Chaque table avec la ou les colonnes qui identifient une ligne.
+# L'ordre compte : une table vient après celles dont elle dépend.
+CLES = {
+    "clients": ["nom"],
+    "produits": ["ref"],
+    "accords": ["fournisseur"],
+    "regles": ["code"],
+    "correspondances": ["alias", "type"],
+    "tarifs_perso": ["produit"],
+    "devis": ["numero"],
+    "devis_pdf": ["fichier"],
+    "devis_pdf_lignes": ["fichier", "ligne"],
+    "poses": ["id"],
+    "ecritures_compta": ["piece_ref"],
+    "factures_fournisseurs": ["numero"],
+    "factures_lignes": ["numero", "ligne"],
+}
 
 
 def lire_csv(nom):
     """Lit un CSV ; une case vide devient None (inconnu)."""
-    tableau = pd.read_csv(CSV / f"{nom}.csv").astype(object)
+    dossier = CSV.parent if nom == "correspondances" else CSV
+    tableau = pd.read_csv(dossier / f"{nom}.csv", dtype={"compte": str}).astype(object)
     return tableau.where(tableau.notna(), None)
 
 
 def ranger(connexion, table, tableau):
     """Ajoute les lignes, ou les met à jour si elles existent déjà."""
-    cle = CLES[table]
     colonnes = list(tableau.columns)
     requete = sql.SQL(
         "INSERT INTO {table} ({colonnes}) VALUES ({valeurs}) "
-        "ON CONFLICT ({cle}) DO UPDATE SET {maj}"
+        "ON CONFLICT ({cles}) DO UPDATE SET {maj}"
     ).format(
         table=sql.Identifier(table),
         colonnes=sql.SQL(", ").join(map(sql.Identifier, colonnes)),
         valeurs=sql.SQL(", ").join(sql.Placeholder() * len(colonnes)),
-        cle=sql.Identifier(cle),
+        cles=sql.SQL(", ").join(map(sql.Identifier, CLES[table])),
         maj=sql.SQL(", ").join(
             sql.SQL("{0} = EXCLUDED.{0}").format(sql.Identifier(c)) for c in colonnes),
     )
@@ -51,18 +65,23 @@ def charger(connexion):
     """Crée les tables, les remplit et renvoie le nombre de lignes attendu."""
     connexion.execute(SCHEMA.read_text(encoding="utf-8"))
 
-    devis = lire_csv("devis").rename(columns={"date": "date_devis"})
-    tableaux = {nom: lire_csv(nom) for nom in ("produits", "accords", "regles")}
-    tableaux["clients"] = pd.DataFrame({"nom": sorted(devis["client"].unique())})
-    for table, tableau in tableaux.items():
-        ranger(connexion, table, tableau)
-
-    # Dans devis, le nom du client est remplacé par son identifiant
+    tableaux = {nom: lire_csv(nom) for nom in CLES if nom != "clients"}
+    tableaux["devis"] = tableaux["devis"].rename(columns={"date": "date_devis"})
+    tableaux["clients"] = pd.DataFrame({"nom": sorted(tableaux["devis"]["client"].unique())})
+    ranger(connexion, "clients", tableaux["clients"])
     identifiants = dict(connexion.execute("SELECT nom, id FROM clients").fetchall())
-    devis["client_id"] = devis.pop("client").map(identifiants)
-    ranger(connexion, "devis", devis)
-    tableaux["devis"] = devis
-    return {table: len(tableau) for table, tableau in tableaux.items()}
+
+    for table in list(CLES)[1:]:
+        tableau = tableaux[table]
+        if "client" in tableau:  # le nom du client est remplacé par son identifiant
+            noms = tableau.pop("client")
+            absents = set(noms.dropna()) - set(identifiants)
+            if absents:
+                raise ValueError(f"{table} : clients inconnus : {absents}")
+            tableau["client_id"] = [identifiants.get(nom) for nom in noms]
+            tableau["client_id"] = tableau["client_id"].astype(object).where(noms.notna(), None)
+        ranger(connexion, table, tableau)
+    return {table: len(tableaux[table]) for table in CLES}
 
 
 def verifier(connexion, attendu):
