@@ -18,6 +18,10 @@ export const tauxTva = (n: number) => `${n.toLocaleString('fr-FR')} %`
 export const date = (iso: string) =>
   new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
+/** pluriel(1, 'doublon', 'doublons') → « 1 doublon » ; pluriel(3, …) → « 3 doublons » */
+export const pluriel = (n: number, singulier: string, plurielForme: string) =>
+  `${n} ${n > 1 ? plurielForme : singulier}`
+
 /** « 2026-10 » → « oct. 2026 » */
 export const mois = (iso: string) =>
   new Date(`${iso}-01`).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })
