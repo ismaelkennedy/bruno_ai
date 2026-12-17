@@ -1,0 +1,151 @@
+"""Routes du pré-devis.
+
+POST /pre-devis                 : la note du commercial -> un pré-devis chiffré, enregistré en brouillon
+POST /pre-devis/{id}/decision   : Bruno valide (avec ses corrections) ou rejette
+
+Rien n'est envoyé au client : l'outil prépare, Bruno décide.
+Les lignes proposées et les lignes validées sont gardées côte à côte (table pre_devis_lignes).
+"""
+import json
+from decimal import ROUND_HALF_UP, Decimal
+from functools import partial
+from uuid import UUID
+
+import anthropic
+from fastapi import APIRouter, HTTPException
+from psycopg.types.json import Jsonb
+
+from backend.app import db
+from backend.app.agent import chiffrage
+from backend.app.agent.pre_devis import pre_devis as calculer_pre_devis
+from backend.app.schemas.pre_devis import DemandePreDevis, Decision, PreDevis, ResultatDecision
+
+router = APIRouter(tags=["Pré-devis"])
+
+CENTIME = Decimal("0.01")
+_json = partial(Jsonb, dumps=partial(json.dumps, ensure_ascii=False, default=str))
+
+
+def _euros(valeur):
+    return Decimal(str(valeur)).quantize(CENTIME, ROUND_HALF_UP)
+
+
+def en_reponse(identifiant, brouillon, statut="brouillon"):
+    """Le brouillon au format du front : le client devient un simple nom (détail à part)."""
+    client = brouillon["client"]
+    reponse = {cle: valeur for cle, valeur in brouillon.items() if cle != "client"}
+    return {**reponse, "id": str(identifiant), "statut": statut,
+            "client": client["nom"], "client_detail": client}
+
+
+def _inserer_lignes(connexion, identifiant, version, lignes):
+    for numero, l in enumerate(lignes, start=1):
+        connexion.execute(
+            """INSERT INTO pre_devis_lignes (pre_devis_id, version, ligne, produit, designation,
+                   quantite, prix_unitaire_ht, total_ht, pose_ht, tva, source_tva)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (identifiant, version, numero, l["ref"], l["designation"], l["quantite"],
+             l["prix_unitaire_ht"], l["total_ht"], l.get("pose_ht"), l["tva"], l.get("source_tva")),
+        )
+
+
+def _enregistrer(connexion, note, brouillon):
+    totaux = brouillon["totaux"]
+    identifiant = connexion.execute(
+        """INSERT INTO pre_devis (note, client_id, client_nom, age_batiment_annees, usage,
+               brouillon, total_ht_propose, total_ttc_propose)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        (note, brouillon["client"]["id"], brouillon["client"]["nom"],
+         brouillon["age_batiment_annees"], brouillon["usage"], _json(brouillon),
+         totaux["total_ht"], totaux["total_ttc"]),
+    ).fetchone()["id"]
+    _inserer_lignes(connexion, identifiant, "proposée", brouillon["lignes"])
+    return identifiant
+
+
+@router.post("/pre-devis", response_model=PreDevis, summary="Pré-devis à partir d'une note")
+def creer_pre_devis(demande: DemandePreDevis):
+    """Lit la note (regex + Claude), choisit les produits de Bruno, chiffre fourniture, pose,
+    majorations et TVA avec les règles du graphe, puis enregistre le brouillon."""
+    try:
+        brouillon = calculer_pre_devis(demande.note)
+    except ValueError as erreur:
+        raise HTTPException(422, str(erreur)) from erreur
+    except anthropic.APIError as erreur:
+        raise HTTPException(502, "Claude n'a pas répondu : réessayez dans un instant.") from erreur
+    except RuntimeError as erreur:  # configuration manquante (clé, base…)
+        raise HTTPException(503, str(erreur)) from erreur
+
+    identifiant = db.ecrire(lambda connexion: _enregistrer(connexion, demande.note, brouillon))
+    return en_reponse(identifiant, brouillon)
+
+
+def valider_lignes(lignes_bruno, lignes_proposees):
+    """Recalcule les lignes validées par Bruno : montants, pose et TVA.
+
+    La pose est celle proposée, ramenée à la nouvelle quantité si Bruno l'a changée.
+    Une ligne sans pose connue est signalée : jamais un montant inventé sans le dire.
+    """
+    if not lignes_bruno:
+        raise HTTPException(422, "Aucune ligne à valider.")
+    sans_tva = [l.ref for l in lignes_bruno if l.tva is None]
+    if sans_tva:
+        raise HTTPException(422, "Choisir la TVA avant de valider : " + ", ".join(sans_tva) + ".")
+
+    pose_unitaire = {}
+    for p in lignes_proposees:
+        if p.get("pose_ht") is not None and p["ref"] not in pose_unitaire:
+            pose_unitaire[p["ref"]] = Decimal(str(p["pose_ht"])) / p["quantite"]
+
+    lignes, avertissements = [], []
+    for l in lignes_bruno:
+        total = _euros(Decimal(str(l.prix_unitaire_ht)) * l.quantite)
+        pose = _euros(pose_unitaire[l.ref] * l.quantite) if l.ref in pose_unitaire else None
+        if pose is None:
+            avertissements.append(f"Pose de {l.ref} non chiffrée : elle n'est pas comprise dans le total.")
+        ligne = {
+            "ref": l.ref, "designation": l.designation, "quantite": l.quantite,
+            "prix_unitaire_ht": l.prix_unitaire_ht, "total_ht": float(total),
+            "pose_ht": float(pose) if pose is not None else None,
+            "tva": l.tva, "source_tva": l.source_tva or "choix de Bruno",
+            "total_ligne_ht": float(total + (pose or 0)),
+        }
+        chiffrage.montants_tva(ligne)
+        lignes.append(ligne)
+
+    totaux = chiffrage.totaux([{**l, "pose_ht": l["pose_ht"] or 0} for l in lignes])
+    return lignes, totaux, avertissements
+
+
+def _decider(connexion, identifiant, decision):
+    pre_devis = connexion.execute(
+        "SELECT statut, brouillon FROM pre_devis WHERE id = %s FOR UPDATE", (identifiant,)
+    ).fetchone()
+    if pre_devis is None:
+        raise HTTPException(404, "Pré-devis introuvable.")
+    if pre_devis["statut"] != "brouillon":
+        raise HTTPException(409, f"Ce pré-devis est déjà {pre_devis['statut']}.")
+
+    if decision.decision == "rejeter":
+        connexion.execute(
+            "UPDATE pre_devis SET statut = 'rejeté', decide_le = now() WHERE id = %s", (identifiant,))
+        return {"id": str(identifiant), "statut": "rejeté"}
+
+    lignes, totaux, avertissements = valider_lignes(decision.lignes, pre_devis["brouillon"]["lignes"])
+    _inserer_lignes(connexion, identifiant, "validée", lignes)
+    connexion.execute(
+        """UPDATE pre_devis SET statut = 'validé', decide_le = now(),
+               total_ht_valide = %s, total_ttc_valide = %s
+           WHERE id = %s""",
+        (totaux["total_ht"], totaux["total_ttc"], identifiant),
+    )
+    return {"id": str(identifiant), "statut": "validé", "lignes": lignes,
+            "totaux": totaux, "avertissements": avertissements}
+
+
+@router.post("/pre-devis/{identifiant}/decision", response_model=ResultatDecision,
+             summary="Bruno valide ou rejette un pré-devis")
+def decider(identifiant: UUID, decision: Decision):
+    """Valider enregistre les lignes corrigées par Bruno (quantité, prix, TVA) à côté des lignes
+    proposées ; rejeter garde la trace du brouillon. Rien n'est envoyé au client."""
+    return db.ecrire(lambda connexion: _decider(connexion, identifiant, decision))

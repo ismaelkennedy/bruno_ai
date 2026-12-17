@@ -2,7 +2,8 @@
 
 L'adresse de la base est lue dans le fichier .env (DATABASE_URL), jamais écrite dans le code.
 Les routes de lecture passent par `lire` : la base est ouverte en lecture seule,
-une erreur de code ne peut donc rien modifier.
+une erreur de code ne peut donc rien modifier. Seul le pré-devis écrit, avec `ecrire`,
+et uniquement dans ses propres tables (backend/sql/pre_devis.sql).
 """
 import os
 import re
@@ -37,6 +38,21 @@ def ouvrir():
         # prepare_threshold=None : nécessaire avec le « pooler » de Supabase
         kwargs={"prepare_threshold": None, "row_factory": dict_row, "connect_timeout": 15},
     )
+
+
+def migrer():
+    """Crée les tables du pré-devis si elles n'existent pas (sans toucher aux autres)."""
+    with _pool.connection() as connexion:
+        connexion.execute((DOSSIER_SQL / "pre_devis.sql").read_text(encoding="utf-8"))
+
+
+def ecrire(fonction):
+    """Exécute fonction(connexion) dans une transaction : tout est écrit, ou rien."""
+    if _pool is None:
+        raise RuntimeError("La base n'est pas ouverte")
+    with _pool.connection() as connexion:
+        with connexion.transaction():
+            return fonction(connexion)
 
 
 def fermer():
