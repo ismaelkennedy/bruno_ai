@@ -1,9 +1,10 @@
 """Crée les tables et y range les CSV propres.
 
-Lancer : python pipeline/load_sql.py
-L'adresse de la base est lue dans le fichier .env (DATABASE_URL).
+Lancer : python pipeline/load_sql.py [--referentiel-seul]
+L'adresse de la base est lue dans le fichier .env (DATABASE_URL, sinon NEON_DATABASE_URL).
 On peut relancer le script : une ligne déjà présente est mise à jour.
 """
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -15,12 +16,13 @@ from psycopg import sql
 
 RACINE = Path(__file__).resolve().parent.parent
 CSV = RACINE / "data" / "processed"
+RELATIONS = RACINE / "data" / "relations"
 SCHEMA = RACINE / "backend" / "sql" / "schema.sql"
 
-# Chaque table avec la ou les colonnes qui identifient une ligne.
-# L'ordre compte : une table vient après celles dont elle dépend.
+# Chaque table avec la colonne qui identifie une ligne
 CLES = {
     "clients": ["nom"],
+    "categories": ["code"],
     "produits": ["ref"],
     "accords": ["fournisseur"],
     "regles": ["code"],
@@ -35,10 +37,21 @@ CLES = {
     "factures_lignes": ["numero", "ligne"],
 }
 
+TABLES_REFERENTIEL = ("categories", "produits", "accords", "regles", "correspondances")
+TABLES_HISTORIQUES = (
+    "tarifs_perso",
+    "devis",
+    "devis_pdf",
+    "devis_pdf_lignes",
+    "poses",
+    "ecritures_compta",
+    "factures_fournisseurs",
+    "factures_lignes",
+)
 
-def lire_csv(nom):
+
+def lire_csv(nom, dossier=CSV):
     """Lit un CSV ; une case vide devient None (inconnu)."""
-    dossier = CSV.parent if nom == "correspondances" else CSV
     tableau = pd.read_csv(dossier / f"{nom}.csv", dtype={"compte": str}).astype(object)
     return tableau.where(tableau.notna(), None)
 
@@ -61,27 +74,74 @@ def ranger(connexion, table, tableau):
         curseur.executemany(requete, list(tableau.itertuples(index=False, name=None)))
 
 
-def charger(connexion):
-    """Crée les tables, les remplit et renvoie le nombre de lignes attendu."""
+def ranger_liens_regles(connexion, tableau):
+    """Remplace les liens par la version complète de la source CSV."""
+    with connexion.cursor() as curseur:
+        curseur.execute("DELETE FROM liens_regles")
+        curseur.executemany(
+            """
+            INSERT INTO liens_regles (code_regle, type_cible, cible_code)
+            VALUES (%s, %s, %s)
+            """,
+            list(tableau.itertuples(index=False, name=None)),
+        )
+
+
+def charger(connexion, inclure_historique=True):
+    """Crée les tables, charge le référentiel et éventuellement l'historique."""
     connexion.execute(SCHEMA.read_text(encoding="utf-8"))
 
-    tableaux = {nom: lire_csv(nom) for nom in CLES if nom != "clients"}
-    tableaux["devis"] = tableaux["devis"].rename(columns={"date": "date_devis"})
-    tableaux["clients"] = pd.DataFrame({"nom": sorted(tableaux["devis"]["client"].unique())})
-    ranger(connexion, "clients", tableaux["clients"])
-    identifiants = dict(connexion.execute("SELECT nom, id FROM clients").fetchall())
+    sources = {"categories": RELATIONS, "correspondances": CSV.parent}
+    tables_a_lire = list(TABLES_REFERENTIEL)
+    if inclure_historique:
+        tables_a_lire.extend(TABLES_HISTORIQUES)
+    tableaux = {
+        table: lire_csv(table, sources.get(table, CSV))
+        for table in tables_a_lire
+    }
 
-    for table in list(CLES)[1:]:
+    if "devis" in tableaux:
+        tableaux["devis"] = tableaux["devis"].rename(columns={"date": "date_devis"})
+
+    attendus = {}
+    for table in TABLES_REFERENTIEL:
+        ranger(connexion, table, tableaux[table])
+        attendus[table] = len(tableaux[table])
+
+    liens_regles = lire_csv("liens_regles", RELATIONS)
+    ranger_liens_regles(connexion, liens_regles)
+    attendus["liens_regles"] = len(liens_regles)
+    if not inclure_historique:
+        return attendus
+
+    noms_clients = set()
+    for table in TABLES_HISTORIQUES:
+        if "client" in tableaux[table]:
+            noms_clients.update(
+                nom.strip()
+                for nom in tableaux[table]["client"].dropna()
+                if isinstance(nom, str) and nom.strip()
+            )
+    clients = pd.DataFrame({"nom": sorted(noms_clients)})
+    ranger(connexion, "clients", clients)
+    attendus["clients"] = len(clients)
+
+    identifiants = dict(connexion.execute("SELECT nom, id FROM clients").fetchall())
+    for table in TABLES_HISTORIQUES:
         tableau = tableaux[table]
-        if "client" in tableau:  # le nom du client est remplacé par son identifiant
-            noms = tableau.pop("client")
+        if "client" in tableau:
+            noms = tableau.pop("client").map(
+                lambda nom: nom.strip() if isinstance(nom, str) else nom
+            ).replace("", None)
             absents = set(noms.dropna()) - set(identifiants)
             if absents:
-                raise ValueError(f"{table} : clients inconnus : {absents}")
-            tableau["client_id"] = [identifiants.get(nom) for nom in noms]
-            tableau["client_id"] = tableau["client_id"].astype(object).where(noms.notna(), None)
+                raise ValueError(f"{table} : clients inconnus : {', '.join(sorted(absents))}")
+            client_ids = noms.map(identifiants).astype(object)
+            client_ids.loc[noms.isna()] = None
+            tableau["client_id"] = client_ids
         ranger(connexion, table, tableau)
-    return {table: len(tableaux[table]) for table in CLES}
+        attendus[table] = len(tableau)
+    return attendus
 
 
 def verifier(connexion, attendu):
@@ -96,13 +156,21 @@ def verifier(connexion, attendu):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Charge les données nettoyées dans PostgreSQL.")
+    parser.add_argument(
+        "--referentiel-seul",
+        action="store_true",
+        help="charge uniquement les référentiels et les correspondances",
+    )
+    args = parser.parse_args()
+
     load_dotenv(RACINE / ".env")
-    adresse = os.getenv("DATABASE_URL")
+    adresse = os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL")
     if not adresse:
         sys.exit("DATABASE_URL est vide : remplissez le fichier .env")
     # Si une étape échoue, rien n'est enregistré dans la base
     with psycopg.connect(adresse, connect_timeout=15, prepare_threshold=None) as connexion:
-        attendu = charger(connexion)
+        attendu = charger(connexion, inclure_historique=not args.referentiel_seul)
         verifier(connexion, attendu)
     print("La base est remplie.")
 
