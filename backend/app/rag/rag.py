@@ -133,10 +133,94 @@ def lire_forfait_pose():
     return {"montant_ht": float(ligne["montant_ht"]), "devis": ligne["devis"], "sur": ligne["sur"]}
 
 
+def _schema_devis(codes):
+    return {
+        "type": "object",
+        "properties": {
+            "age_batiment_annees": {
+                "anyOf": [
+                    {"type": "integer", "minimum": 0},
+                    {"type": "null"},
+                ]
+            },
+            "usage": {
+                "type": "string",
+                "enum": ["logement", "local", "inconnu"],
+            },
+            "lignes": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "produit": {"type": "string", "enum": codes},
+                        "quantite": {"type": "integer", "minimum": 1},
+                    },
+                    "required": ["produit", "quantite"],
+                    "additionalProperties": False,
+                },
+            },
+            "questions": {
+                "type": "array",
+                "items": {"type": "string"},
+            },
+        },
+        "required": [
+            "age_batiment_annees",
+            "usage",
+            "lignes",
+            "questions",
+        ],
+        "additionalProperties": False,
+    }
+
+
+def _appeler_ollama(messages, schema=None):
+    """Call Ollama on this machine; no prompt or file is sent to a hosted API."""
+    load_dotenv(ROOT / ".env")
+    model = _environment("OLLAMA_MODEL")
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    demande = {"model": model, "messages": messages, "stream": False,
+               "options": {"temperature": 0}}
+    if schema is not None:
+        demande["format"] = schema
+    requete = urllib.request.Request(
+        f"{base_url}/api/chat",
+        data=json.dumps(demande, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=180) as reponse:
+            resultat = json.loads(reponse.read().decode("utf-8"))
+    except urllib.error.HTTPError as erreur:
+        raise RuntimeError(f"Ollama a répondu avec l'erreur HTTP {erreur.code}.") from erreur
+    except (urllib.error.URLError, TimeoutError) as erreur:
+        raise RuntimeError(
+            "Ollama ne répond pas. Vérifiez qu'il est démarré et que le modèle est installé."
+        ) from erreur
+    except (UnicodeDecodeError, json.JSONDecodeError) as erreur:
+        raise RuntimeError("Ollama a renvoyé une réponse illisible.") from erreur
+
+    contenu = resultat.get("message", {}).get("content")
+    if not isinstance(contenu, str):
+        raise RuntimeError("Ollama n'a pas renvoyé de texte.")
+    return contenu
+
+
+def _json_ollama(contenu):
+    try:
+        resultat = json.loads(contenu)
+    except json.JSONDecodeError as erreur:
+        raise RuntimeError("Ollama n'a pas renvoyé le résultat structuré attendu.") from erreur
+    if not isinstance(resultat, dict):
+        raise RuntimeError("Ollama n'a pas renvoyé un objet structuré.")
+    return resultat
+
+
 def demander(note, catalogue):
-    """Ask Claude to match a note to Bruno's tariff product codes."""
-    api_key = _environment("ANTHROPIC_API_KEY")
-    model = _environment("ANTHROPIC_MODEL")
+    """Ask the configured local or hosted model to match a note to Bruno's products."""
+    load_dotenv(ROOT / ".env")
+    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
     produits = [
         {"code": produit["produit"], "designation": produit["designation"]}
         for produit in catalogue
@@ -148,69 +232,39 @@ def demander(note, catalogue):
     outil = {
         "name": _DEMAND_TOOL,
         "description": "Extract a quote request using only the supplied products.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "age_batiment_annees": {
-                    "anyOf": [
-                        {"type": "integer", "minimum": 0},
-                        {"type": "null"},
-                    ]
-                },
-                "usage": {
-                    "type": "string",
-                    "enum": ["logement", "local", "inconnu"],
-                },
-                "lignes": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "produit": {"type": "string", "enum": codes},
-                            "quantite": {"type": "integer", "minimum": 1},
-                        },
-                        "required": ["produit", "quantite"],
-                        "additionalProperties": False,
-                    },
-                },
-                "questions": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                },
-            },
-            "required": [
-                "age_batiment_annees",
-                "usage",
-                "lignes",
-                "questions",
-            ],
-            "additionalProperties": False,
-        },
+        "input_schema": _schema_devis(codes),
     }
 
-    client = anthropic.Anthropic(api_key=api_key)
+    systeme = (
+        "Tu aides à préparer un brouillon de devis de menuiserie. "
+        "Tu n'inventes aucune référence, quantité, dimension ou information. "
+        "Choisis uniquement les codes des produits fournis. "
+        "Si le produit est incertain ou une information manque, ajoute une "
+        "question et ne devine pas. Ne calcule aucun prix ni taux de TVA."
+    )
+    message = (
+        f"Note du commercial :\n{note}\n\n"
+        "Produits disponibles :\n"
+        f"{json.dumps(produits, ensure_ascii=False)}"
+    )
+
+    if fournisseur == "ollama":
+        contenu = _appeler_ollama(
+            [{"role": "system", "content": systeme}, {"role": "user", "content": message}],
+            schema=outil["input_schema"],
+        )
+        return _json_ollama(contenu)
+    if fournisseur != "anthropic":
+        raise RuntimeError("LLM_PROVIDER doit être « ollama » ou « anthropic ».")
+
+    client = anthropic.Anthropic(api_key=_environment("ANTHROPIC_API_KEY"))
     reponse = client.messages.create(
-        model=model,
+        model=_environment("ANTHROPIC_MODEL"),
         max_tokens=1200,
-        system=(
-            "Tu aides à préparer un brouillon de devis de menuiserie. "
-            "Tu n'inventes aucune référence, quantité, dimension ou information. "
-            "Choisis uniquement les codes des produits fournis. "
-            "Si le produit est incertain ou une information manque, ajoute une "
-            "question et ne devine pas. Ne calcule aucun prix ni taux de TVA."
-        ),
+        system=systeme,
         tools=[outil],
         tool_choice={"type": "tool", "name": _DEMAND_TOOL},
-        messages=[
-            {
-                "role": "user",
-                "content": (
-                    f"Note du commercial :\n{note}\n\n"
-                    "Produits disponibles :\n"
-                    f"{json.dumps(produits, ensure_ascii=False)}"
-                ),
-            }
-        ],
+        messages=[{"role": "user", "content": message}],
     )
     blocs = [
         bloc for bloc in reponse.content
@@ -219,3 +273,36 @@ def demander(note, catalogue):
     if len(blocs) != 1:
         raise RuntimeError("Claude did not return the required structured result")
     return blocs[0].input
+
+
+def lire_note_image(image):
+    """Transcribe a photo of a note with the configured local vision model."""
+    schema = {
+        "type": "object",
+        "properties": {"note": {"type": "string"}},
+        "required": ["note"],
+        "additionalProperties": False,
+    }
+    image_base64 = base64.b64encode(image).decode("ascii")
+    contenu = _appeler_ollama(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "Tu transcris une note manuscrite de chantier en français. "
+                    "Recopie fidèlement les mots, nombres, dimensions et abréviations. "
+                    "N'ajoute rien et ne devine pas : marque [illisible] si nécessaire."
+                ),
+            },
+            {
+                "role": "user",
+                "content": "Transcris le texte visible sur cette image.",
+                "images": [image_base64],
+            },
+        ],
+        schema=schema,
+    )
+    note = _json_ollama(contenu).get("note")
+    if not isinstance(note, str) or not note.strip():
+        raise ValueError("Aucun texte lisible n'a été trouvé sur la photo.")
+    return note.strip()

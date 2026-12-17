@@ -12,18 +12,47 @@ from functools import partial
 from uuid import UUID
 
 import anthropic
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from psycopg.types.json import Jsonb
 
 from backend.app import db
 from backend.app.agent import chiffrage
 from backend.app.agent.pre_devis import pre_devis as calculer_pre_devis
+from backend.app.rag.rag import lire_note_image
+from backend.app.rag.transcription import transcrire_audio as transcrire_audio_local
 from backend.app.schemas.pre_devis import DemandePreDevis, Decision, PreDevis, ResultatDecision
 
 router = APIRouter(tags=["Pré-devis"])
 
 CENTIME = Decimal("0.01")
+TAILLE_MAX_PHOTO = 10 * 1024 * 1024
+TAILLE_MAX_AUDIO = 25 * 1024 * 1024
+FORMATS_PHOTO = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+FORMATS_AUDIO = {
+    "audio/webm": ".webm",
+    "audio/ogg": ".ogg",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/mpeg": ".mp3",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/aac": ".aac",
+    "audio/flac": ".flac",
+}
 _json = partial(Jsonb, dumps=partial(json.dumps, ensure_ascii=False, default=str))
+
+
+def _lire_televersement(fichier, formats, taille_max, nom):
+    type_contenu = (fichier.content_type or "").split(";", 1)[0].strip().lower()
+    suffixe = formats.get(type_contenu)
+    if suffixe is None:
+        raise HTTPException(415, f"Format de {nom} non pris en charge.")
+    contenu = fichier.file.read(taille_max + 1)
+    if len(contenu) > taille_max:
+        raise HTTPException(413, f"Le fichier {nom} est trop volumineux.")
+    if not contenu:
+        raise HTTPException(422, f"Le fichier {nom} est vide.")
+    return contenu, suffixe
 
 
 def _euros(valeur):
@@ -78,6 +107,28 @@ def creer_pre_devis(demande: DemandePreDevis):
 
     identifiant = db.ecrire(lambda connexion: _enregistrer(connexion, demande.note, brouillon))
     return en_reponse(identifiant, brouillon)
+
+
+@router.post("/pre-devis/lire-photo", summary="Transcrit une note manuscrite avec le modèle local")
+def lire_photo(image: UploadFile = File(...)):
+    contenu, _ = _lire_televersement(image, FORMATS_PHOTO, TAILLE_MAX_PHOTO, "photo")
+    try:
+        return {"note": lire_note_image(contenu)}
+    except ValueError as erreur:
+        raise HTTPException(422, str(erreur)) from erreur
+    except RuntimeError as erreur:
+        raise HTTPException(503, str(erreur)) from erreur
+
+
+@router.post("/pre-devis/transcrire-audio", summary="Transcrit un enregistrement audio localement")
+def transcrire_audio(audio: UploadFile = File(...)):
+    contenu, suffixe = _lire_televersement(audio, FORMATS_AUDIO, TAILLE_MAX_AUDIO, "audio")
+    try:
+        return {"note": transcrire_audio_local(contenu, suffixe)}
+    except ValueError as erreur:
+        raise HTTPException(422, str(erreur)) from erreur
+    except RuntimeError as erreur:
+        raise HTTPException(503, str(erreur)) from erreur
 
 
 def valider_lignes(lignes_bruno, lignes_proposees):

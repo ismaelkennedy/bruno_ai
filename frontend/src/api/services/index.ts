@@ -14,7 +14,7 @@ import type {
 } from '@/types/api'
 
 // Chaque écran passe par ces fonctions : elles renvoient les mocks ou appellent la vraie API
-// selon VITE_USE_MOCKS. Les routes sont une proposition, à confirmer avec Melissa.
+// selon VITE_USE_MOCKS.
 
 export const getDashboard = (): Promise<Dashboard> =>
   USE_MOCKS ? delai(dashboardMock) : api('/dashboard')

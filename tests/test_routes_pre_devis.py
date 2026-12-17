@@ -65,6 +65,41 @@ def test_post_pre_devis_note_vide_refusee(client):
     assert client.post("/pre-devis", json={"note": ""}).status_code == 422
 
 
+def test_photo_est_transcrite_par_le_modele_local(client, monkeypatch):
+    monkeypatch.setattr(routes, "lire_note_image", lambda image: "Deux fenêtres PVC.")
+
+    reponse = client.post(
+        "/pre-devis/lire-photo",
+        files={"image": ("note.jpg", b"image-test", "image/jpeg")},
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.json() == {"note": "Deux fenêtres PVC."}
+
+
+def test_photo_refuse_un_format_non_pris_en_charge(client):
+    reponse = client.post(
+        "/pre-devis/lire-photo",
+        files={"image": ("note.gif", b"image-test", "image/gif")},
+    )
+
+    assert reponse.status_code == 415
+
+
+def test_audio_est_transcrit_localement(client, monkeypatch):
+    monkeypatch.setattr(
+        routes, "transcrire_audio_local", lambda audio, suffixe: "Deux fenêtres PVC."
+    )
+
+    reponse = client.post(
+        "/pre-devis/transcrire-audio",
+        files={"audio": ("note.webm", b"audio-test", "audio/webm")},
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.json() == {"note": "Deux fenêtres PVC."}
+
+
 def test_post_pre_devis_cle_claude_absente_message_clair(client, monkeypatch):
     def sans_cle(note):
         raise RuntimeError("ANTHROPIC_API_KEY is missing from the project .env file")
