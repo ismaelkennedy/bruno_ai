@@ -1,12 +1,13 @@
 import { api, delai, USE_MOCKS } from '@/api/client'
 import { alertesMock } from '@/api/mocks/alertes'
 import { dashboardMock } from '@/api/mocks/dashboard'
-import { preDevisMock } from '@/api/mocks/preDevis'
+import { noteAudioMock, notePhotoMock, preDevisMock } from '@/api/mocks/preDevis'
 import { referentielMock } from '@/api/mocks/referentiel'
 import type {
   Alertes,
   Dashboard,
   LignePreDevis,
+  NoteExtraite,
   PreDevis,
   ReponseReferentiel,
   StatutPreDevis,
@@ -24,6 +25,25 @@ export const genererPreDevis = (note: string): Promise<PreDevis> =>
   USE_MOCKS
     ? delai(preDevisMock(note), 1200)
     : api('/pre-devis', { method: 'POST', body: JSON.stringify({ note }) })
+
+/** Envoie un fichier en multipart (photo ou audio). */
+function envoyerFichier(chemin: string, champ: string, fichier: File): Promise<NoteExtraite> {
+  const donnees = new FormData()
+  donnees.append(champ, fichier)
+  return api(chemin, { method: 'POST', body: donnees })
+}
+
+/** Photo de chantier → texte de la note (Bruno le relit avant de générer). */
+export const lirePhoto = (image: File): Promise<NoteExtraite> =>
+  USE_MOCKS
+    ? delai({ note: notePhotoMock }, 1500)
+    : envoyerFichier('/pre-devis/lire-photo', 'image', image)
+
+/** Enregistrement vocal → texte de la note (Bruno le relit avant de générer). */
+export const transcrireAudio = (audio: File): Promise<NoteExtraite> =>
+  USE_MOCKS
+    ? delai({ note: noteAudioMock }, 2000)
+    : envoyerFichier('/pre-devis/transcrire-audio', 'audio', audio)
 
 export const deciderPreDevis = (
   id: string,

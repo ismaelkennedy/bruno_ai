@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { notesExemples } from '@/api/mocks/preDevis'
 import { deciderPreDevis, genererPreDevis } from '@/api/services'
 import { StatutBadge } from '@/components/domain/StatutBadge'
+import { ZoneNote } from '@/components/domain/ZoneNote'
 import { Badge, Button, Card, Erreur, Vide } from '@/components/ui'
 import { useTitre } from '@/hooks/useTitre'
 import { euros, tauxTva } from '@/lib/format'
@@ -31,10 +32,9 @@ function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
   return (
     <Card titre="Note de chantier">
       <p className="mb-2 text-sm text-muted">
-        Collez votre note telle quelle : abréviations et mémos vocaux sont acceptés.
+        Telle quelle, abréviations comprises. Ou partez d’un exemple :
       </p>
       <div className="mb-3 flex flex-wrap gap-2">
-        <span className="self-center text-xs text-muted">Exemples :</span>
         {notesExemples.map((e) => (
           <button
             key={e.titre}
@@ -46,26 +46,17 @@ function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
           </button>
         ))}
       </div>
-      <label htmlFor="note" className="sr-only">
-        Note de chantier
-      </label>
-      <textarea
-        id="note"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        rows={6}
-        placeholder="Ex. : Chantier Gaudin, maison de 1978, baie coulissante alu 240…"
-        className="w-full rounded-sm border border-line p-3 text-sm focus:border-brand"
-      />
-      {erreur && <Erreur message={erreur} />}
-      <div className="mt-3 flex items-center gap-3">
-        <Button onClick={generer} disabled={!note.trim()} chargement={chargement}>
-          {chargement ? 'Analyse de la note…' : 'Générer le pré-devis'}
-        </Button>
-        {chargement && (
-          <span className="text-sm text-muted">Lecture, recherche des produits, règles TVA…</span>
-        )}
-      </div>
+      <ZoneNote note={note} onNote={setNote} onGenerer={generer} chargement={chargement} />
+      {chargement && (
+        <p role="status" className="mt-2 text-sm text-muted">
+          Lecture, recherche des produits, règles TVA…
+        </p>
+      )}
+      {erreur && (
+        <div className="mt-3">
+          <Erreur message={erreur} />
+        </div>
+      )}
     </Card>
   )
 }

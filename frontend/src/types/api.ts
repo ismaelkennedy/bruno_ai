@@ -147,6 +147,13 @@ export type PreDevis = {
 
 export type PreDevisRequest = { note: string }
 
+// ---------- Routes à créer côté back : photo et enregistrement vocal → texte ----------
+// POST /pre-devis/lire-photo        multipart/form-data, champ « image »
+// POST /pre-devis/transcrire-audio  multipart/form-data, champ « audio »
+// Réponse des deux : le texte de la note, que Bruno relit et corrige avant de générer.
+
+export type NoteExtraite = { note: string }
+
 // ---------- POST /referentiel/question ----------
 
 export type ReponseReferentiel = {

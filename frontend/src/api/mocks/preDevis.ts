@@ -258,6 +258,14 @@ export function preDevisMock(note: string): PreDevis {
   return { id: `PD-${Date.now().toString().slice(-5)}`, ...structuredClone(modele) }
 }
 
+/** Démo : texte renvoyé quand Bruno envoie une photo (la vraie lecture se fera côté serveur). */
+export const notePhotoMock =
+  'Relevé photo · Gaudin, Avrillé. Maison de 1978. Salon : baie coulissante alu 240 x 215, anthracite. Chambre : fenêtre PVC 2 vantaux 120 x 135. 3 volets roulants électriques. Accès étroit côté jardin.'
+
+/** Démo : texte renvoyé quand Bruno téléverse un enregistrement vocal. */
+export const noteAudioMock =
+  'Mémo vocal Rouxel : alors une porte d’entrée alu, un peu comme chez le voisin. Et les volets en bois, quatre je crois. La cuisine on verra plus tard.'
+
 /** Les 4 notes de chantier de démonstration (résumées d'après le guide). */
 export const notesExemples = [
   {
