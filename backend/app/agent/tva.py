@@ -23,7 +23,7 @@ _COMPARER = {"<=": operator.le, "<": operator.lt, ">=": operator.ge, ">": operat
 _SYMBOLE = {"<=": "≤", "<": "<", ">=": "≥", ">": ">"}
 
 
-def _nombre(valeur):
+def en_texte(valeur):
     """1.4 -> « 1,4 » ; 5.5 -> « 5,5 » ; 20.0 -> « 20 »."""
     return f"{float(valeur):g}".replace(".", ",")
 
@@ -42,7 +42,7 @@ def _resultat(regle, raison, a_confirmer=(), attendue=True):
     }
 
 
-def _regle_rge(produit):
+def regle_rge(produit):
     """La règle de TVA réduite de la catégorie : celle qui porte un seuil de performance."""
     for regle in (produit or {}).get("regles") or []:
         if regle and regle.get("type_regle") == "tva" and regle.get("seuil_operateur") in _COMPARER:
@@ -71,9 +71,9 @@ def decider(*, age, usage, produit, regles_contexte, lien_referentiel=None):
     if usage == "mixte":
         logement = decider(age=age, usage="logement", produit=produit,
                            regles_contexte=regles_contexte, lien_referentiel=lien_referentiel)
-        si_logement = (f"{_nombre(logement['tva'])} % ({logement['source_tva']})"
+        si_logement = (f"{en_texte(logement['tva'])} % ({logement['source_tva']})"
                        if logement["tva"] is not None else "à déterminer")
-        si_local = f"{_nombre(normal['taux_tva'])} %" if normal else "taux normal"
+        si_local = f"{en_texte(normal['taux_tva'])} %" if normal else "taux normal"
         return _resultat(None, f"Chantier mixte : {si_logement} si la ligne concerne "
                                f"les logements, {si_local} si elle concerne le local.",
                         attendue=False)
@@ -90,7 +90,7 @@ def decider(*, age, usage, produit, regles_contexte, lien_referentiel=None):
 
     # Logement de plus de 2 ans : la performance du produit décide entre 5,5 % et 10 %
     debut = f"Logement de {age} ans"
-    rge = _regle_rge(produit)
+    rge = regle_rge(produit)
     valeur = (produit or {}).get("valeur_thermique")
     if rge is None or valeur is None:
         return _resultat(
@@ -102,7 +102,7 @@ def decider(*, age, usage, produit, regles_contexte, lien_referentiel=None):
 
     mesure = produit.get("mesure_thermique") or "performance"
     operateur, seuil = rge["seuil_operateur"], rge["seuil_valeur"]
-    comparaison = f"{mesure} {_nombre(valeur)} {{}} {_SYMBOLE[operateur]} {_nombre(seuil)}"
+    comparaison = f"{mesure} {en_texte(valeur)} {{}} {_SYMBOLE[operateur]} {en_texte(seuil)}"
     if not _COMPARER[operateur](float(valeur), float(seuil)):
         return _resultat(
             renovation,
@@ -112,7 +112,7 @@ def decider(*, age, usage, produit, regles_contexte, lien_referentiel=None):
 
     a_confirmer = [f"Vérifier toutes les conditions de {rge['code']} : « {rge['condition']} »."]
     if lien_referentiel != "même produit":
-        a_confirmer.insert(0, f"La performance ({mesure} {_nombre(valeur)}) est celle du produit "
+        a_confirmer.insert(0, f"La performance ({mesure} {en_texte(valeur)}) est celle du produit "
                               f"de référence {produit.get('ref')} ({lien_referentiel or 'lien non précisé'}) : "
                               "vérifier la fiche technique du produit posé.")
     return _resultat(

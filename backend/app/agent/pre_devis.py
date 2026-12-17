@@ -14,8 +14,9 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
 from backend.app.agent import chiffrage, tva
+from backend.app.agent.extraction import client as trouver_client
 from backend.app.agent.extraction import extraire, faits_pour_claude, type_ouvrage
-from backend.app.rag.rag import demander, lire, lire_forfait_pose, lire_tarifs
+from backend.app.rag.rag import demander, lire, lire_clients, lire_forfait_pose, lire_tarifs
 
 # Les majorations de pose déclenchées par les contraintes du chantier (étage sans ascenseur…)
 _MAJORATIONS_QUERY = """
@@ -67,6 +68,7 @@ def pre_devis(
     lire_fn=None,
     tarifs_fn=None,
     forfait_fn=None,
+    clients_fn=None,
 ):
     """Return a cautious draft; uncertain prices and VAT require human review."""
     if not isinstance(note, str) or not note.strip():
@@ -76,6 +78,7 @@ def pre_devis(
     lire_fn = lire_fn or lire
     tarifs_fn = tarifs_fn or lire_tarifs
     forfait_fn = forfait_fn or lire_forfait_pose
+    clients_fn = clients_fn or lire_clients
 
     tarifs = tarifs_fn()
     if not tarifs:
@@ -96,6 +99,7 @@ def pre_devis(
     ]
     # 1. Les regex d'abord : ce qui s'écrit toujours de la même façon
     faits = extraire(note)
+    client = trouver_client(note, clients_fn())
 
     # 2. Claude ensuite, avec les informations sûres pour ne pas les contredire
     note_pour_claude = note.strip()
@@ -160,6 +164,7 @@ def pre_devis(
 
     lignes = []
     produits_ref = []  # ce que le graphe sait du produit de référence de chaque ligne
+    rapproches = []  # produits de Bruno rapprochés d'un produit de référence, sans être le même
     for tarif, quantite in selections:
         produit = tarif["produit"]
         prix = Decimal(str(tarif["prix_vente_ht"]))
@@ -183,11 +188,7 @@ def pre_devis(
                 "il n'a pas d'équivalent confirmé dans le référentiel.",
             )
         elif type_lien != "même produit":
-            _ajouter_question(
-                questions,
-                f"Confirmer que les règles du produit de référence conviennent "
-                f"à {produit} (lien : {type_lien or 'non précisé'}).",
-            )
+            rapproches.append(f"{produit} ({type_lien or 'lien non précisé'})")
         lignes.append({
             "ref": produit,
             "designation": tarif["designation"],
@@ -204,6 +205,13 @@ def pre_devis(
             "source_tva": None,
         })
         produits_ref.append(lien_regles or None)
+
+    if rapproches:
+        _ajouter_question(
+            questions,
+            "Produits rapprochés d'un produit du référentiel : " + ", ".join(rapproches)
+            + ". Confirmer que les règles du produit de référence leur conviennent.",
+        )
 
     # 3. Comparer Claude et les regex
     age, usage = _comparer_age_et_usage(age, usage, faits, questions)
@@ -232,6 +240,13 @@ def pre_devis(
             "Pose estimée avec les temps du référentiel : à ajuster si besoin.",
         )
 
+    if client["candidats"]:
+        _ajouter_question(questions, "Plusieurs clients possibles : "
+                                     + ", ".join(client["candidats"]) + ". Lequel ?")
+    elif client["nom"] and not client["connu"]:
+        _ajouter_question(questions, f"Nouveau client « {client['nom']} » ? Confirmer son nom complet.")
+    elif not client["nom"]:
+        _ajouter_question(questions, "Pour quel client est ce devis ?")
     if age is None:
         _ajouter_question(questions, "Quel âge a le bâtiment ?")
     if usage == "inconnu":
@@ -242,6 +257,7 @@ def pre_devis(
 
     return {
         "statut": "brouillon",
+        "client": client,
         "age_batiment_annees": age,
         "usage": usage,
         "lignes": lignes,
@@ -265,6 +281,7 @@ def _appliquer_tva(lignes, produits, age, usage, faits, lire_fn, questions):
     }
     # Une note qui cite logements et local rend tout le chantier mixte
     usage_tva = "mixte" if faits.get("usage") == "mixte" else usage
+    a_justifier = {}  # règle de TVA réduite -> (règle, produits dont la fiche doit le prouver)
 
     for ligne, produit in zip(lignes, produits):
         decision = tva.decider(
@@ -273,10 +290,22 @@ def _appliquer_tva(lignes, produits, age, usage, faits, lire_fn, questions):
         )
         ligne.update(decision)
         chiffrage.montants_tva(ligne)
+        regle_rge = tva.regle_rge(produit)
         if decision["tva"] is None:
             _ajouter_question(questions, f"TVA de {ligne['ref']} : {decision['tva_raison']}")
-        for point in decision["tva_a_confirmer"]:
-            _ajouter_question(questions, f"TVA de {ligne['ref']} : {point}")
+        elif regle_rge and decision["source_tva"] == regle_rge["code"]:
+            # Taux réduit : une seule vérification par règle, pour tous les produits concernés
+            a_justifier.setdefault(regle_rge["code"], (regle_rge, []))[1].append(ligne["ref"])
+        else:
+            for point in decision["tva_a_confirmer"]:
+                _ajouter_question(questions, f"TVA de {ligne['ref']} : {point}")
+
+    for code, (regle, refs) in a_justifier.items():
+        _ajouter_question(
+            questions,
+            f"TVA {tva.en_texte(regle['taux_tva'])} % ({code}) pour {', '.join(refs)} : à justifier "
+            f"par la fiche technique du produit posé. Condition : « {regle['condition']} ».",
+        )
 
     if any(ligne["tva"] in (5.5, 10.0) for ligne in lignes):
         _ajouter_question(

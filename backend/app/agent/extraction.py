@@ -13,6 +13,7 @@ Lancer sur les notes de chantier :
 import json
 import re
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -52,9 +53,11 @@ MATERIAUX = {"alu": r"\balu(?:minium)?\b", "pvc": r"\bpvc\b", "bois": r"\bbois\b
 
 
 def _extrait(texte, debut, fin, marge=20):
-    """Le morceau de note autour d'une information, pour la montrer à Bruno."""
-    morceau = texte[max(0, debut - marge):min(len(texte), fin + marge)]
-    return re.sub(r"\s*\n\s*", " / ", morceau).strip(" /")
+    """Le morceau de note autour d'une information, sans déborder sur les autres lignes."""
+    debut_ligne = texte.rfind("\n", 0, debut) + 1
+    fin_ligne = texte.find("\n", fin)
+    fin_ligne = len(texte) if fin_ligne == -1 else fin_ligne
+    return texte[max(debut_ligne, debut - marge):min(fin_ligne, fin + marge)].strip()
 
 
 def _nombre(mot):
@@ -187,6 +190,47 @@ def faits_pour_claude(faits):
     if faits.get("ascenseur") is False:
         lignes.append("Sans ascenseur.")
     return lignes
+
+
+# Mots d'un nom de client qui ne l'identifient pas : civilités, formes juridiques, articles
+_MOTS_VIDES = {"m", "mme", "mr", "mlle", "et", "sci", "sarl", "sas", "eurl", "copro",
+               "mairie", "de", "du", "des", "la", "le", "les", "l", "d"}
+# Premiers mots d'une note qui ne sont pas un nom
+_PAS_UN_NOM = {"visite", "rdv", "chantier", "client", "cliente", "appel", "note", "devis"}
+
+
+def _mots(texte):
+    sans_accents = unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode()
+    return re.findall(r"[a-z0-9]+", sans_accents.casefold())
+
+
+def client(note, clients):
+    """Retrouve le client de la note parmi les clients connus en base.
+
+    Un client est reconnu si tous les mots qui l'identifient sont dans la note :
+    « SCI Les Tilleuls » est reconnu par « Tilleuls », « M. et Mme Gaudin » par « Gaudin ».
+    Sinon, le premier nom propre de la note est proposé comme nouveau client, à confirmer.
+    """
+    mots_note = set(_mots(note))
+    trouves = []
+    for c in clients:
+        identifiants = [m for m in _mots(c["nom"]) if m not in _MOTS_VIDES]
+        if identifiants and all(m in mots_note for m in identifiants):
+            trouves.append({"id": c["id"], "nom": c["nom"]})
+
+    if len(trouves) == 1:
+        return {**trouves[0], "connu": True, "candidats": []}
+    if len(trouves) > 1:
+        return {"id": None, "nom": None, "connu": False, "candidats": [t["nom"] for t in trouves]}
+
+    # Nouveau client : le premier mot à majuscule de la première ligne utile
+    for ligne in note.splitlines():
+        if ligne.strip() and not ligne.lstrip().startswith("["):
+            for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", ligne):
+                if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
+                    return {"id": None, "nom": mot, "connu": False, "candidats": []}
+            break
+    return {"id": None, "nom": None, "connu": False, "candidats": []}
 
 
 def main(chemins):

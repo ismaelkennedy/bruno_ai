@@ -103,6 +103,15 @@ def lire_tarifs():
             return [dict(row) for row in cursor.fetchall()]
 
 
+def lire_clients():
+    """Les clients connus de Bruno (table clients), pour reconnaître le client d'une note."""
+    database_url = os.getenv("DATABASE_URL") or _environment("DATABASE_URL")
+    with psycopg.connect(database_url, connect_timeout=15, prepare_threshold=None) as conn:
+        with conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute("SELECT id, nom FROM clients ORDER BY nom")
+            return [dict(row) for row in cursor.fetchall()]
+
+
 def lire_forfait_pose():
     """Le forfait de pose que Bruno facture le plus souvent sur ses devis (table devis_pdf)."""
     database_url = os.getenv("DATABASE_URL") or _environment("DATABASE_URL")
