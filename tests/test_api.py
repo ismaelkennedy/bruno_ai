@@ -100,6 +100,37 @@ def test_alertes_double_affectation_regroupee():
     assert "M. Rouxel" in doubles[0].message and "Mme Pasquier" in doubles[0].message
 
 
+def test_alertes_double_affectation_par_personne():
+    # Le cas du 02/03 : Théo est dans l'équipe « Kevin + Théo » et seul sur un autre chantier.
+    # On attend une seule alerte, qui nomme Théo ; Kevin n'a qu'un chantier, il n'est pas en double.
+    resultats = resultats_alertes()
+    resultats[5] = [
+        {"date_pose": date(2026, 3, 2), "equipe": "Kevin + Théo", "client": "M. Rouxel",
+         "ville": "Avrillé", "heures_prevues": Decimal("8")},
+        {"date_pose": date(2026, 3, 2), "equipe": "Théo", "client": "Mme Gaudin",
+         "ville": "Angers", "heures_prevues": Decimal("4")},
+    ]
+    doubles = [a for a in construire_alertes(resultats, AUJOURD_HUI).alertes
+               if a.type == "double_affectation"]
+    assert len(doubles) == 1
+    assert doubles[0].titre == "Théo prévu sur 2 chantiers le 02/03/2026"
+    assert "M. Rouxel" in doubles[0].message and "Mme Gaudin" in doubles[0].message
+
+
+def test_alertes_double_affectation_sans_interim():
+    # L'intérim peut désigner plusieurs personnes : il ne déclenche pas d'alerte
+    resultats = resultats_alertes()
+    resultats[5] = [
+        {"date_pose": date(2026, 3, 2), "equipe": "Bruno + intérim", "client": "M. Rouxel",
+         "ville": "Avrillé", "heures_prevues": Decimal("8")},
+        {"date_pose": date(2026, 3, 2), "equipe": "Kevin + intérim", "client": "Mme Gaudin",
+         "ville": "Angers", "heures_prevues": Decimal("4")},
+    ]
+    doubles = [a for a in construire_alertes(resultats, AUJOURD_HUI).alertes
+               if a.type == "double_affectation"]
+    assert doubles == []
+
+
 def test_alertes_triees_et_comptees():
     liste = construire_alertes(resultats_alertes(), AUJOURD_HUI)
     ordre = {"haute": 0, "moyenne": 1, "basse": 2}
