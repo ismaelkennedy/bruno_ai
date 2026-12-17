@@ -1,0 +1,20 @@
+import { createBrowserRouter } from 'react-router'
+import { Layout } from '@/app/Layout'
+import { AlertesPage } from '@/pages/AlertesPage'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PreDevisPage } from '@/pages/PreDevisPage'
+import { ReferentielPage } from '@/pages/ReferentielPage'
+
+export const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { index: true, element: <DashboardPage /> },
+      { path: 'pre-devis', element: <PreDevisPage /> },
+      { path: 'referentiel', element: <ReferentielPage /> },
+      { path: 'alertes', element: <AlertesPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+])
