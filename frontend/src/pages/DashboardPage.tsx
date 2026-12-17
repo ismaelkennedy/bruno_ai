@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts'
 import { getDashboard } from '@/api/services'
+import { BandeauAVerifier } from '@/components/domain/BandeauAVerifier'
 import { StatutBadge } from '@/components/domain/StatutBadge'
 import { Badge, Card, Chargement, Erreur } from '@/components/ui'
 import { useApi } from '@/hooks/useApi'
@@ -86,6 +87,8 @@ export function DashboardPage() {
         </Link>
       </div>
 
+      <BandeauAVerifier aVerifier={d.a_verifier} />
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
           label="Devis en cours"
@@ -152,14 +155,6 @@ export function DashboardPage() {
           </ul>
         </Card>
       </div>
-
-      {d.a_verifier.devis_a_verifier > 0 && (
-        <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
-          {d.a_verifier.devis_a_verifier} devis de l’historique sont à vérifier :{' '}
-          {d.a_verifier.statuts_inconnus} statuts inconnus, {d.a_verifier.tva_inconnues} TVA
-          inconnues, {d.a_verifier.doublons_a_confirmer} doublons possibles.
-        </p>
-      )}
     </div>
   )
 }

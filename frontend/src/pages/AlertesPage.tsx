@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { getAlertes } from '@/api/services'
 import { Badge, Card, Chargement, Erreur, type Ton } from '@/components/ui'
 import { useApi } from '@/hooks/useApi'
@@ -6,12 +7,14 @@ import { useTitre } from '@/hooks/useTitre'
 import { date, euros, pourcent } from '@/lib/format'
 
 function Groupe({
+  id,
   titre,
   explication,
   ton,
   nombre,
   children,
 }: {
+  id: string
   titre: string
   explication: string
   ton: Ton
@@ -21,6 +24,8 @@ function Groupe({
   if (nombre === 0) return null
   return (
     <Card
+      id={id}
+      className="scroll-mt-4"
       titre={
         <span className="flex items-center gap-2">
           {titre} <Badge ton={ton}>{nombre}</Badge>
@@ -56,6 +61,12 @@ function Item({
 export function AlertesPage() {
   useTitre('Alertes')
   const etat = useApi(getAlertes)
+  const { hash } = useLocation()
+
+  // Arrivée depuis le panneau « À faire » (ex. /alertes#tva) : on descend jusqu'au bon groupe
+  useEffect(() => {
+    if (etat.statut === 'ok' && hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [etat.statut, hash])
 
   if (etat.statut === 'chargement') return <Chargement />
   if (etat.statut === 'erreur') return <Erreur message={etat.message} />
@@ -72,6 +83,7 @@ export function AlertesPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Groupe
+          id="tva"
           titre="TVA réduite sans attestation"
           explication="En cas de contrôle, la différence avec le taux de 20 % serait à payer."
           ton="danger"
@@ -88,6 +100,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="accords"
           titre="Accords fournisseurs"
           explication="Sans accord actif, les achats se font sans remise."
           ton="attention"
@@ -110,6 +123,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="relances"
           titre="Devis sans réponse"
           explication="Envoyés depuis plus de 10 jours : à relancer, les plus gros montants d’abord."
           ton="attention"
@@ -126,6 +140,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="heures"
           titre="Chantiers qui dépassent leurs heures"
           explication="Utile pour mieux estimer le temps de pose des prochains devis."
           ton="attention"
@@ -142,6 +157,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="doubles"
           titre="Équipe prévue deux fois le même jour"
           explication="Une même équipe est affectée à plusieurs chantiers ce jour-là."
           ton="danger"
@@ -157,6 +173,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="hausses"
           titre="Prix d’achat en hausse"
           explication="Payé plus de 5 % au-dessus de vos tarifs : tarif à mettre à jour ou remise oubliée ?"
           ton="attention"
@@ -173,6 +190,7 @@ export function AlertesPage() {
         </Groupe>
 
         <Groupe
+          id="compta"
           titre="Comptabilité à vérifier"
           explication="Écritures douteuses à voir avec le cabinet comptable."
           ton="neutre"
