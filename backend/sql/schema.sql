@@ -87,6 +87,11 @@ CREATE TABLE IF NOT EXISTS tarifs_perso (
     a_verifier         BOOLEAN NOT NULL
 );
 
+-- Le produit du référentiel du même type. Il ne sert pas à comparer les prix.
+ALTER TABLE tarifs_perso ADD COLUMN IF NOT EXISTS ref_referentiel TEXT REFERENCES produits (ref);
+ALTER TABLE tarifs_perso ADD COLUMN IF NOT EXISTS lien_referentiel TEXT
+    CHECK (lien_referentiel IN ('même type', 'à confirmer', 'sans équivalent'));
+
 -- Les anciens devis PDF, séparés du suivi : un même numéro peut y désigner un autre devis
 CREATE TABLE IF NOT EXISTS devis_pdf (
     fichier                 TEXT PRIMARY KEY,
