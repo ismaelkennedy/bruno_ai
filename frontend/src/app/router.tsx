@@ -3,6 +3,7 @@ import { Layout } from '@/app/Layout'
 import { AlertesPage } from '@/pages/AlertesPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { MonitoringPage } from '@/pages/MonitoringPage'
 import { PreDevisPage } from '@/pages/PreDevisPage'
 import { ReferentielPage } from '@/pages/ReferentielPage'
 
@@ -14,6 +15,7 @@ export const router = createBrowserRouter([
       { path: 'pre-devis', element: <PreDevisPage /> },
       { path: 'referentiel', element: <ReferentielPage /> },
       { path: 'alertes', element: <AlertesPage /> },
+      { path: 'monitoring', element: <MonitoringPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

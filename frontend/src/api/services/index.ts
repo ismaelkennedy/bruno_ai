@@ -10,6 +10,7 @@ import type {
   NoteExtraite,
   PreDevis,
   ReponseReferentiel,
+  RapportMonitoring,
   StatutPreDevis,
 } from '@/types/api'
 
@@ -20,6 +21,9 @@ export const getDashboard = (): Promise<Dashboard> =>
   USE_MOCKS ? delai(dashboardMock) : api('/dashboard')
 
 export const getAlertes = (): Promise<Alertes> => (USE_MOCKS ? delai(alertesMock) : api('/alertes'))
+
+/** Contrôle réel des services : ne passe pas par les mocks, même en mode démonstration. */
+export const getMonitoring = (): Promise<RapportMonitoring> => api('/monitoring')
 
 export const genererPreDevis = (note: string): Promise<PreDevis> =>
   USE_MOCKS

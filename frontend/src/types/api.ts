@@ -10,6 +10,22 @@ export type StatutDevis =
 
 export type TauxTva = 5.5 | 10 | 20
 
+export type StatutMonitoring = 'ok' | 'attention' | 'erreur' | 'non_concerne'
+
+export type ControleMonitoring = {
+  cle: string
+  nom: string
+  statut: StatutMonitoring
+  detail: string
+  duree_ms: number
+}
+
+export type RapportMonitoring = {
+  controle_le: string
+  statut_global: StatutMonitoring
+  controles: ControleMonitoring[]
+}
+
 // ---------- GET /dashboard (backend/sql/dashboard.sql) ----------
 
 export type Dashboard = {
