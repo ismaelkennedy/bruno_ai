@@ -1,12 +1,12 @@
 """Donne un seul nom à chaque client, fournisseur et produit.
 
-La table data/raw/correspondances.csv dit quel nom garder pour chaque écriture.
+La table data/correspondances.csv dit quel nom garder pour chaque écriture.
 """
 from pathlib import Path
 
 import pandas as pd
 
-TABLE = Path(__file__).resolve().parent.parent / "data" / "raw" / "correspondances.csv"
+TABLE = Path(__file__).resolve().parent.parent / "data" / "correspondances.csv"
 
 
 def unifier(colonne, type_nom):
