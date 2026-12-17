@@ -1,0 +1,31 @@
+# Déploiement de l'API sur Render (https://render.com), depuis le dépôt GitHub.
+# Render lit ce fichier : New > Blueprint > choisir le dépôt.
+# Les secrets (sync: false) se saisissent dans l'interface de Render, jamais dans Git.
+services:
+  - type: web
+    name: bruno-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: uv run --no-dev uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /sante
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13"
+      - key: DATABASE_URL        # Supabase (adresse du pooler)
+        sync: false
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USER
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: NEO4J_ACCES         # https : marche partout ; bolt aussi possible chez Render
+        value: https
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+      - key: FRONT_ORIGINS       # l'adresse Vercel du front, ex. https://bruno-ai.vercel.app
+        sync: false
