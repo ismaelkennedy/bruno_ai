@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from backend.app.db import requetes
-from backend.app.routes.alertes import construire_alertes, euros
+from backend.app.routes.alertes import construire_alertes, construire_alertes_front, euros
 from backend.app.routes.dashboard import construire_dashboard
 
 AUJOURD_HUI = date(2026, 12, 17)
@@ -16,6 +16,7 @@ def test_requetes_de_l_equipe_decoupees():
     # Le nombre de requêtes de chaque fichier de backend/sql/
     assert sorted(requetes("dashboard.sql")) == [1, 2, 3, 4, 5]
     assert sorted(requetes("alertes.sql")) == [1, 2, 3, 4, 5, 6, 7]
+    assert sorted(requetes("api.sql")) == [1, 2]
     assert requetes("dashboard.sql")[1].startswith("-- 1. Taux de signature")
 
 
@@ -37,23 +38,36 @@ def resultats_dashboard(chantiers):
     }
 
 
-def test_dashboard():
+DEVIS_RECENTS = [{"numero": "D2026-095", "client": "M. Hamon", "ville": "Angers",
+                  "objet": "Fenêtres PVC", "montant_ht": Decimal("4200"), "statut": "envoyé",
+                  "date_devis": date(2026, 12, 10)}]
+
+
+def test_dashboard_au_format_du_front():
     chantier = {"semaine": 49, "date_pose": date(2026, 12, 1), "jour": "mardi", "equipe": "Bruno",
                 "client": "Mme Pasquier", "ville": "Beaucouzé", "ouvrage": "Baie coulissante alu 240",
                 "heures_prevues": Decimal("6"), "double_affectation": False, "cette_semaine": False}
-    d = construire_dashboard(resultats_dashboard([chantier]))
-    assert d.taux_signature.taux == 69.8
-    assert d.total_en_cours_ht == 194912 + 30797
-    assert d.chantiers_semaine.cette_semaine is False
-    assert d.chantiers_semaine.semaine == 49
+    d = construire_dashboard(resultats_dashboard([chantier]), DEVIS_RECENTS)
+    json = d.model_dump(mode="json")
+    # Les champs lus par frontend/src/pages/DashboardPage.tsx
+    assert set(json) >= {"signature", "en_cours", "ca_signe_par_mois", "ca_encaisse_par_mois",
+                         "a_verifier", "chantiers_semaine", "devis_recents"}
+    assert json["signature"]["taux_signature"] == 69.8
+    assert sum(e["total_ht"] for e in json["en_cours"]) == 194912 + 30797
+    assert json["chantiers_semaine"][0]["semaine"] == 49
+    assert json["chantiers_semaine"][0]["cette_semaine"] is False
+    assert json["devis_recents"][0] == {
+        "numero": "D2026-095", "client": "M. Hamon", "ville": "Angers", "objet": "Fenêtres PVC",
+        "montant_ht": 4200.0, "statut": "envoyé", "date_devis": "2026-12-10"}
+    assert json["ca_encaisse_par_mois"] is None  # pas encore calculé : le front affiche « à venir »
     # Quand le planning n'a rien cette semaine, la limite le dit
     assert any("semaine 49" in limite for limite in d.limites)
 
 
 def test_dashboard_sans_chantier():
-    d = construire_dashboard(resultats_dashboard([]))
-    assert d.chantiers_semaine.semaine is None
-    assert d.chantiers_semaine.chantiers == []
+    d = construire_dashboard(resultats_dashboard([]), [])
+    assert d.chantiers_semaine == []
+    assert d.devis_recents == []
 
 
 def resultats_alertes():
@@ -140,3 +154,22 @@ def test_alertes_triees_et_comptees():
     # Les montants des détails sont des nombres, pas du texte
     assert liste.alertes[0].details and not any(
         isinstance(v, Decimal) for a in liste.alertes for v in a.details.values())
+
+
+def test_alertes_au_format_du_front():
+    json = construire_alertes_front(resultats_alertes()).model_dump(mode="json")
+    # Exactement les 7 listes de frontend/src/types/api.ts : le front additionne leurs longueurs
+    assert set(json) == {"accords", "devis_sans_reponse", "tva_sans_attestation", "heures_depassees",
+                         "doubles_affectations", "hausses_prix", "compta_a_verifier"}
+    assert all(isinstance(liste, list) for liste in json.values())
+    assert json["accords"][0]["remise_pct"] == 0.0  # un nombre, pas du texte
+    assert json["devis_sans_reponse"][0]["montant_ht"] == 17380.0
+    assert json["heures_depassees"][0]["date_pose"] == "2026-01-07"
+    assert json["tva_sans_attestation"][0]["risque_tva"] == 1122.3
+
+
+def test_dashboard_ca_facture_par_mois():
+    ca = [{"mois": "2026-02", "total_ht": Decimal("26509.05")}]
+    json = construire_dashboard(resultats_dashboard([]), DEVIS_RECENTS, ca).model_dump(mode="json")
+    assert json["ca_encaisse_par_mois"] == [{"mois": "2026-02", "total_ht": 26509.05}]
+    assert any("factures de vente" in limite for limite in json["limites"])
