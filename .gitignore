@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Projet Copilote de Bruno : ne jamais versionner les données ni les secrets
+.DS_Store
+.env.*
+!.env.example
+data/
+2-Referentiels-Ateliers-Michel.xlsx
+3-Donnees-Ateliers-Michel-FICTIF/
