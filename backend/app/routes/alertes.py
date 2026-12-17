@@ -1,9 +1,11 @@
-"""Route des alertes : GET /alertes.
+"""Routes des alertes.
 
-Les anomalies viennent des requêtes de backend/sql/alertes.sql, lancées telles quelles.
-Ce fichier les met au même format (type, sévérité, message) pour le front.
+Les anomalies viennent des requêtes de backend/sql/alertes.sql (Rim), lancées telles quelles.
+- GET /alertes : une liste par requête, au format attendu par l'écran Alertes du front.
+- GET /alertes/liste : toutes les alertes dans une seule liste, avec type, sévérité et message,
+  et les doubles affectations regroupées par jour et par personne. Gardée pour la suite.
 
-Règles de sévérité : ce sont nos choix, à faire valider par l'équipe.
+Règles de sévérité (GET /alertes/liste) : ce sont nos choix, à faire valider par l'équipe.
 - Accord fournisseur : haute s'il est expiré, moyenne s'il expire bientôt.
 - Devis sans réponse : haute à partir de 5 000 € HT, moyenne en dessous.
 - TVA à 5,5 % sans attestation : toujours haute (risque en cas de contrôle).
@@ -19,7 +21,7 @@ from decimal import Decimal
 from fastapi import APIRouter
 
 from backend.app.db import lire, requetes
-from backend.app.schemas.alertes import ListeAlertes
+from backend.app.schemas.alertes import Alertes, ListeAlertes
 
 router = APIRouter(tags=["Alertes"])
 
@@ -202,9 +204,32 @@ def construire_alertes(resultats, aujourd_hui):
     )
 
 
-@router.get("/alertes", response_model=ListeAlertes, summary="Toutes les alertes de Bruno")
+def construire_alertes_front(resultats):
+    """Les lignes de chaque requête, rangées sous les noms attendus par le front."""
+    return Alertes(
+        accords=resultats[ACCORDS],
+        devis_sans_reponse=resultats[DEVIS],
+        tva_sans_attestation=resultats[TVA],
+        heures_depassees=resultats[HEURES],
+        doubles_affectations=resultats[DOUBLE],
+        hausses_prix=resultats[PRIX],
+        compta_a_verifier=resultats[COMPTA],
+    )
+
+
+def lire_alertes():
+    return {numero: lire(requete) for numero, requete in requetes(FICHIER).items()}
+
+
+@router.get("/alertes", response_model=Alertes, summary="Les alertes de Bruno, une liste par type")
 def alertes():
     """Accords qui expirent, devis sans réponse, TVA réduite sans attestation,
-    poses qui dépassent leurs heures, et autres anomalies des données."""
-    resultats = {numero: lire(requete) for numero, requete in requetes(FICHIER).items()}
-    return construire_alertes(resultats, date.today())
+    poses qui dépassent leurs heures, doubles affectations, hausses de prix, compta à vérifier."""
+    return construire_alertes_front(lire_alertes())
+
+
+@router.get("/alertes/liste", response_model=ListeAlertes,
+            summary="Toutes les alertes dans une seule liste, avec sévérité et message")
+def alertes_liste():
+    """Même contenu que /alertes, mis en forme : type, sévérité, titre, message, date."""
+    return construire_alertes(lire_alertes(), date.today())
