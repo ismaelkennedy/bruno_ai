@@ -67,7 +67,7 @@ class Dashboard(BaseModel):
     signature: Signature
     en_cours: list[EnCours]
     ca_signe_par_mois: list[CaMois]
-    ca_encaisse_par_mois: list[CaEncaisseMois] | None = None  # pas encore calculé : requête à écrire
+    ca_encaisse_par_mois: list[CaEncaisseMois] | None = None  # factures de vente (compta), voir limites
     a_verifier: AVerifier
     chantiers_semaine: list[Chantier]
     devis_recents: list[DevisRecent]

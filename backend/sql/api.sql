@@ -8,3 +8,13 @@ FROM devis d
 JOIN clients c ON c.id = d.client_id
 ORDER BY d.date_devis DESC, d.numero DESC
 LIMIT 10;
+
+-- 2. Chiffre d'affaires facturé par mois (comptabilité)
+-- Factures de vente (compte 706, montants HT) rangées au mois de l'écriture.
+-- Les virements de la banque ne sont pas utilisés : beaucoup ont un sens ou un montant à vérifier.
+SELECT to_char(date_ecriture, 'YYYY-MM') AS mois,
+       sum(coalesce(credit, 0) - coalesce(debit, 0)) AS total_ht
+FROM ecritures_compta
+WHERE journal = 'vente' AND compte LIKE '706%'
+GROUP BY mois
+ORDER BY mois;

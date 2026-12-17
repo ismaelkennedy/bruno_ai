@@ -1,7 +1,7 @@
 """Route du tableau de bord : GET /dashboard.
 
 Les chiffres viennent des requêtes de backend/sql/dashboard.sql (Rim), lancées telles quelles,
-et de backend/sql/api.sql pour les devis récents.
+et de backend/sql/api.sql pour les devis récents et le chiffre d'affaires facturé.
 """
 from fastapi import APIRouter
 
@@ -13,10 +13,10 @@ router = APIRouter(tags=["Tableau de bord"])
 # Numéro de chaque requête dans dashboard.sql
 TAUX_SIGNATURE, DEVIS_EN_COURS, CA_SIGNE, A_VERIFIER, CHANTIERS = 1, 2, 3, 4, 5
 # Numéro de chaque requête dans api.sql
-DEVIS_RECENTS = 1
+DEVIS_RECENTS, CA_FACTURE = 1, 2
 
 
-def construire_dashboard(resultats, devis_recents):
+def construire_dashboard(resultats, devis_recents, ca_facture=None):
     """Assemble le tableau de bord à partir des lignes renvoyées par chaque requête."""
     chantiers = resultats[CHANTIERS]
     cette_semaine = bool(chantiers and chantiers[0]["cette_semaine"])
@@ -26,8 +26,8 @@ def construire_dashboard(resultats, devis_recents):
         "les autres n'ont pas encore de réponse connue.",
         "Le chiffre d'affaires signé est rangé au mois du devis : "
         "la date de signature n'est pas connue.",
-        "Le chiffre d'affaires encaissé n'est pas encore disponible : "
-        "la requête sur la comptabilité reste à écrire.",
+        "Le chiffre d'affaires « encaissé » est celui des factures de vente de la comptabilité (HT) : "
+        "les virements bancaires ne sont pas fiables (sens ou montant à vérifier sur beaucoup d'entre eux).",
     ]
     if chantiers and not cette_semaine:
         limites.append(
@@ -38,7 +38,7 @@ def construire_dashboard(resultats, devis_recents):
         signature=resultats[TAUX_SIGNATURE][0],
         en_cours=resultats[DEVIS_EN_COURS],
         ca_signe_par_mois=resultats[CA_SIGNE],
-        ca_encaisse_par_mois=None,
+        ca_encaisse_par_mois=ca_facture,
         a_verifier=resultats[A_VERIFIER][0],
         chantiers_semaine=chantiers,
         devis_recents=devis_recents,
@@ -52,4 +52,5 @@ def dashboard():
     devis à vérifier, chantiers de la semaine et devis récents."""
     resultats = {numero: lire(requete) for numero, requete in requetes("dashboard.sql").items()}
     devis_recents = lire(requetes("api.sql")[DEVIS_RECENTS])
-    return construire_dashboard(resultats, devis_recents)
+    ca_facture = lire(requetes("api.sql")[CA_FACTURE])
+    return construire_dashboard(resultats, devis_recents, ca_facture)
