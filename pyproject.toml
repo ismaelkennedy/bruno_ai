@@ -5,12 +5,14 @@ requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.21.0",
     "fastapi>=0.168.1",
+    "faster-whisper>=1.2.0",
     "neo4j>=6.4.1",
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.20",
     "truststore>=0.10.5",
     "uvicorn[standard]>=0.58.0",
 ]

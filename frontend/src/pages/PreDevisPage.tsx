@@ -1,27 +1,50 @@
 import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { USE_MOCKS } from '@/api/client'
 import { notesExemples } from '@/api/mocks/preDevis'
-import { deciderPreDevis, genererPreDevis } from '@/api/services'
+import {
+  deciderPreDevis,
+  enregistrerBrouillon,
+  genererPreDevis,
+  getPreDevisDetail,
+  getPreDevisList,
+} from '@/api/services'
 import { Tampon } from '@/components/domain/Tampon'
 import { ZoneNote } from '@/components/domain/ZoneNote'
-import { Badge, Button, Card, Erreur, TitrePage, Vide } from '@/components/ui'
+import { Badge, Button, Card, Chargement, Erreur, TitrePage, Vide } from '@/components/ui'
+import { useApi } from '@/hooks/useApi'
 import { useTitre } from '@/hooks/useTitre'
 import { euros, tauxTva } from '@/lib/format'
-import { calculerTotaux, totalLigne } from '@/lib/totaux'
-import type { LignePreDevis, PreDevis, TauxTva } from '@/types/api'
+import { arrondi, calculerTotaux, totalLigneAvecPose } from '@/lib/totaux'
+import type { EtapePreDevis, LignePreDevis, PreDevis, TauxTva } from '@/types/api'
 
 const TAUX: TauxTva[] = [5.5, 10, 20]
+const ETAPES_PREDEVIS: { cle: EtapePreDevis; libelle: string }[] = [
+  { cle: 'tarifs', libelle: 'Lecture des tarifs personnels' },
+  { cle: 'lecture_note', libelle: 'Repérage des informations dans la note' },
+  { cle: 'modele', libelle: 'Analyse et choix des produits par Ollama' },
+  { cle: 'referentiel', libelle: 'Recherche des références et règles dans Neo4j' },
+  { cle: 'pose', libelle: 'Calcul de la pose et des majorations' },
+  { cle: 'tva', libelle: 'Application des règles de TVA et calcul des totaux' },
+  { cle: 'enregistrement', libelle: 'Enregistrement du brouillon' },
+]
 
 /** Saisie de la note de chantier. */
 function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
   const [note, setNote] = useState('')
   const [chargement, setChargement] = useState(false)
+  const [etapeCourante, setEtapeCourante] = useState<EtapePreDevis | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
+  const indexEtapeCourante = ETAPES_PREDEVIS.findIndex(
+    (etape) => etape.cle === etapeCourante,
+  )
 
   async function generer() {
     setChargement(true)
+    setEtapeCourante(null)
     setErreur(null)
     try {
-      onResultat(await genererPreDevis(note))
+      onResultat(await genererPreDevis(note, setEtapeCourante))
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur inconnue')
     } finally {
@@ -48,9 +71,54 @@ function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
       </div>
       <ZoneNote note={note} onNote={setNote} onGenerer={generer} chargement={chargement} />
       {chargement && (
-        <p role="status" className="mt-2 text-sm text-muted">
-          Lecture, recherche des produits, règles TVA…
-        </p>
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 rounded-md border border-line bg-surface p-4"
+        >
+          {etapeCourante ? (
+            <>
+              <p className="text-sm font-bold">
+                Étape en cours :{' '}
+                {ETAPES_PREDEVIS.find((etape) => etape.cle === etapeCourante)?.libelle}
+              </p>
+              <ol className="mt-3 space-y-2 text-sm">
+                {ETAPES_PREDEVIS.map((etape, index) => {
+                  const terminee = index < indexEtapeCourante
+                  const active = index === indexEtapeCourante
+                  return (
+                    <li
+                      key={etape.cle}
+                      aria-current={active ? 'step' : undefined}
+                      className={
+                        terminee
+                          ? 'text-success'
+                          : active
+                            ? 'font-bold text-ink'
+                            : 'text-muted'
+                      }
+                    >
+                      <span aria-hidden="true" className="mr-2">
+                        {terminee ? '✓' : active ? '●' : '○'}
+                      </span>
+                      {etape.libelle}
+                    </li>
+                  )
+                })}
+              </ol>
+              <p className="mt-3 text-xs text-muted">
+                L’analyse par le modèle peut prendre le plus de temps. L’écran indique l’étape,
+                sans afficher de pourcentage estimé.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-muted">
+              {USE_MOCKS
+                ? 'Préparation du résultat de démonstration…'
+                : 'Connexion au service de pré-devis…'}
+            </p>
+          )}
+        </div>
       )}
       {erreur && (
         <div className="mt-3">
@@ -92,6 +160,11 @@ function Ligne({
         <p className="text-xs text-muted">
           {l.ref} · prix : {l.source_prix}
         </p>
+        <p className={`text-xs ${l.pose_ht === null ? 'text-warning' : 'text-muted'}`}>
+          {l.pose_ht === null
+            ? 'Pose non chiffrée (hors total)'
+            : `Pose estimée : ${euros(l.pose_ht)} HT`}
+        </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {l.source_tva && <Badge ton="marque">{l.source_tva}</Badge>}
           {majorations.map((m) => (
@@ -111,7 +184,12 @@ function Ligne({
           aria-label={`Quantité ${l.designation}`}
           value={l.quantite}
           disabled={lecture}
-          onChange={(e) => onChange({ ...l, quantite: Math.max(1, Number(e.target.value)) })}
+          onChange={(e) => {
+            const quantite = Math.max(1, Number(e.target.value))
+            const pose_ht =
+              l.pose_ht === null ? null : arrondi((l.pose_ht * quantite) / l.quantite)
+            onChange({ ...l, quantite, pose_ht })
+          }}
           className={champ}
         />
       </td>
@@ -147,7 +225,9 @@ function Ligne({
           ))}
         </select>
       </td>
-      <td className="w-28 py-3 text-right font-bold whitespace-nowrap">{euros(totalLigne(l))}</td>
+      <td className="w-28 py-3 text-right font-bold whitespace-nowrap">
+        {euros(totalLigneAvecPose(l))}
+      </td>
       <td className="w-10 py-3 pl-2 text-right">
         {!lecture && (
           <button
@@ -168,19 +248,54 @@ function Ligne({
 function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => void }) {
   const [pd, setPd] = useState(initial)
   const [decision, setDecision] = useState<'valider' | 'rejeter' | null>(null)
+  const [sauvegarde, setSauvegarde] = useState(false)
+  const [erreurDecision, setErreurDecision] = useState<string | null>(null)
+  const [modifie, setModifie] = useState(false)
+  const [enregistre, setEnregistre] = useState(false)
   const lecture = pd.statut !== 'brouillon'
   const totaux = calculerTotaux(pd.lignes)
   const tauxReduit = totaux.parTaux.some((t) => t.taux < 20)
 
-  const majLigne = (i: number, l: LignePreDevis) =>
+  const majLigne = (i: number, l: LignePreDevis) => {
+    setModifie(true)
+    setEnregistre(false)
     setPd({ ...pd, lignes: pd.lignes.map((x, j) => (j === i ? l : x)) })
+  }
+
+  function nouvelleNote() {
+    if (modifie && !window.confirm('Les corrections non enregistrées seront perdues. Continuer ?')) {
+      return
+    }
+    onNouveau()
+  }
 
   async function decider(d: 'valider' | 'rejeter') {
-    if (d === 'valider' && !window.confirm(`Valider ce devis de ${euros(totaux.ttc)} TTC ?`)) return
+    const totalTtc = totaux.ttc === null ? 'TTC à confirmer' : `${euros(totaux.ttc)} TTC`
+    if (d === 'valider' && !window.confirm(`Valider ce devis de ${totalTtc} ?`)) return
     setDecision(d)
-    const res = await deciderPreDevis(pd.id, d, pd.lignes)
-    setPd({ ...pd, statut: res.statut })
-    setDecision(null)
+    setErreurDecision(null)
+    try {
+      const res = await deciderPreDevis(pd.id, d, pd.lignes)
+      setPd({ ...pd, statut: res.statut })
+    } catch (e) {
+      setErreurDecision(e instanceof Error ? e.message : 'Erreur inconnue')
+    } finally {
+      setDecision(null)
+    }
+  }
+
+  async function sauvegarder() {
+    setSauvegarde(true)
+    setErreurDecision(null)
+    try {
+      setPd(await enregistrerBrouillon(pd))
+      setModifie(false)
+      setEnregistre(true)
+    } catch (e) {
+      setErreurDecision(e instanceof Error ? e.message : 'Erreur inconnue')
+    } finally {
+      setSauvegarde(false)
+    }
   }
 
   return (
@@ -199,7 +314,7 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
         </div>
         <div className="flex items-center gap-6">
           <Tampon statut={pd.statut} />
-          <Button variante="secondaire" onClick={onNouveau}>
+          <Button variante="secondaire" onClick={nouvelleNote}>
             Nouvelle note
           </Button>
         </div>
@@ -239,9 +354,11 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
                     l={l}
                     lecture={lecture}
                     onChange={(nl) => majLigne(i, nl)}
-                    onSupprimer={() =>
+                    onSupprimer={() => {
+                      setModifie(true)
+                      setEnregistre(false)
                       setPd({ ...pd, lignes: pd.lignes.filter((_, j) => j !== i) })
-                    }
+                    }}
                   />
                 ))}
               </tbody>
@@ -276,7 +393,7 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
             ))}
             <div className="mt-2 flex justify-between border-t border-line pt-2 text-lg font-bold">
               <dt>Total TTC</dt>
-              <dd>{euros(totaux.ttc)}</dd>
+              <dd>{totaux.ttc === null ? 'À confirmer' : euros(totaux.ttc)}</dd>
             </div>
           </dl>
           {totaux.tvaAConfirmer > 0 && !lecture && (
@@ -284,19 +401,34 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
               {totaux.tvaAConfirmer} ligne(s) sans TVA : choisissez le taux pour pouvoir valider.
             </p>
           )}
+          {totaux.poseAConfirmer > 0 && (
+            <p className="mt-3 text-sm text-warning">
+              Pose non chiffrée sur {totaux.poseAConfirmer} ligne(s) : le total HT est partiel et
+              le TTC reste à confirmer.
+            </p>
+          )}
           {!lecture ? (
             <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Button
+                variante="secondaire"
+                onClick={sauvegarder}
+                chargement={sauvegarde}
+                disabled={pd.lignes.length === 0 || decision !== null || !modifie}
+              >
+                Enregistrer le brouillon
+              </Button>
               <Button
                 variante="danger"
                 onClick={() => decider('rejeter')}
                 chargement={decision === 'rejeter'}
+                disabled={sauvegarde}
               >
                 Rejeter
               </Button>
               <Button
                 onClick={() => decider('valider')}
                 chargement={decision === 'valider'}
-                disabled={totaux.tvaAConfirmer > 0 || pd.lignes.length === 0}
+                disabled={totaux.tvaAConfirmer > 0 || pd.lignes.length === 0 || sauvegarde}
               >
                 Valider le devis
               </Button>
@@ -312,14 +444,64 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
                 : 'Pré-devis rejeté. Rien n’a été envoyé au client.'}
             </p>
           )}
+          {erreurDecision && (
+            <div className="mt-3">
+              <Erreur message={erreurDecision} />
+            </div>
+          )}
+          {enregistre && (
+            <p role="status" className="mt-3 text-sm text-success">
+              Corrections enregistrées dans le brouillon.
+            </p>
+          )}
         </Card>
       </div>
     </div>
   )
 }
 
-export function PreDevisPage() {
-  useTitre('Pré-devis')
+function ListePreDevis() {
+  const etat = useApi(getPreDevisList)
+
+  if (etat.statut === 'chargement') return <Card titre="Pré-devis enregistrés">Chargement…</Card>
+  if (etat.statut === 'erreur') return <Erreur message={etat.message} />
+
+  return (
+    <Card titre="Pré-devis enregistrés">
+      {etat.donnees.length === 0 ? (
+        <Vide texte="Aucun pré-devis enregistré pour le moment." />
+      ) : (
+        <ul className="divide-y divide-line">
+          {etat.donnees.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="font-bold">{item.client ?? 'Client à confirmer'}</p>
+                <p className="text-sm text-muted">
+                  Créé le {new Date(item.cree_le).toLocaleString('fr-FR')}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <Tampon statut={item.statut} />
+                <span className="text-sm font-bold">
+                  {item.total_ht === null ? 'Montant à confirmer' : `${euros(item.total_ht)} HT`}
+                </span>
+                <Link
+                  to={`/pre-devis/${encodeURIComponent(item.id)}`}
+                  className="rounded-sm border border-line px-3 py-2 text-sm font-bold hover:bg-brand-soft"
+                >
+                  {item.statut === 'brouillon' ? 'Reprendre' : 'Consulter'}
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+function AccueilPreDevis() {
+  const navigate = useNavigate()
   const [preDevis, setPreDevis] = useState<PreDevis | null>(null)
 
   return (
@@ -331,8 +513,38 @@ export function PreDevisPage() {
       {preDevis ? (
         <Fiche key={preDevis.id} initial={preDevis} onNouveau={() => setPreDevis(null)} />
       ) : (
-        <Saisie onResultat={setPreDevis} />
+        <>
+          <Saisie
+            onResultat={(devis) => {
+              if (USE_MOCKS) setPreDevis(devis)
+              else navigate(`/pre-devis/${encodeURIComponent(devis.id)}`)
+            }}
+          />
+          <ListePreDevis />
+        </>
       )}
     </div>
   )
+}
+
+function ReprisePreDevis({ id }: { id: string }) {
+  const etat = useApi(() => getPreDevisDetail(id))
+  const navigate = useNavigate()
+
+  if (etat.statut === 'chargement') return <Chargement />
+  if (etat.statut === 'erreur') return <Erreur message={etat.message} />
+
+  return (
+    <Fiche
+      key={etat.donnees.id}
+      initial={etat.donnees}
+      onNouveau={() => navigate('/pre-devis')}
+    />
+  )
+}
+
+export function PreDevisPage() {
+  useTitre('Pré-devis')
+  const { id } = useParams()
+  return id ? <ReprisePreDevis key={id} id={id} /> : <AccueilPreDevis />
 }

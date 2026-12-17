@@ -1,4 +1,7 @@
 """Routes du pré-devis et du référentiel, sans base, sans graphe et sans Claude (faux branchés)."""
+import json
+from copy import deepcopy
+from datetime import datetime
 from uuid import UUID
 
 import pytest
@@ -61,8 +64,170 @@ def test_post_pre_devis_enregistre_et_repond_au_format_du_front(client, monkeypa
     assert connexion.requetes[1][1][1:3] == ("proposée", 1)
 
 
+def test_get_liste_pre_devis_retourne_les_statuts_et_totaux(client, monkeypatch):
+    monkeypatch.setattr(
+        routes.db,
+        "lire",
+        lambda requete, parametres=None: [{
+            "id": str(ID),
+            "client": "M. et Mme Gaudin",
+            "statut": "brouillon",
+            "cree_le": datetime(2026, 12, 17),
+            "modifie_le": datetime(2026, 12, 17),
+            "total_ht": 1815.0,
+            "total_ttc": 1914.83,
+        }],
+    )
+
+    reponse = client.get("/pre-devis?statut=brouillon")
+
+    assert reponse.status_code == 200
+    assert reponse.json()[0]["id"] == str(ID)
+    assert reponse.json()[0]["statut"] == "brouillon"
+    assert reponse.json()[0]["total_ht"] == 1815.0
+
+
+def test_get_pre_devis_rouvre_le_brouillon_enregistre(client, monkeypatch):
+    monkeypatch.setattr(
+        routes.db,
+        "lire",
+        lambda requete, parametres=None: [{
+            "statut": "brouillon",
+            "brouillon": deepcopy(BROUILLON),
+        }],
+    )
+
+    reponse = client.get(f"/pre-devis/{ID}")
+
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(ID)
+    assert reponse.json()["client"] == "M. et Mme Gaudin"
+    assert reponse.json()["statut"] == "brouillon"
+    assert reponse.json()["lignes"][0]["pose_ht"] == 330.0
+
+
+def test_get_pre_devis_absent_retourne_404(client, monkeypatch):
+    monkeypatch.setattr(routes.db, "lire", lambda requete, parametres=None: [])
+
+    assert client.get(f"/pre-devis/{ID}").status_code == 404
+
+
+def test_patch_enregistre_les_corrections_du_brouillon(client, monkeypatch):
+    connexion = FausseConnexion({
+        "statut": "brouillon",
+        "brouillon": deepcopy(BROUILLON),
+    })
+    monkeypatch.setattr(routes.db, "ecrire", lambda fonction: fonction(connexion))
+
+    reponse = client.patch(
+        f"/pre-devis/{ID}",
+        json={"lignes": [{
+            "ref": "VR-ELEC",
+            "designation": "Volet roulant électrique",
+            "quantite": 4,
+            "prix_unitaire_ht": 480,
+            "tva": 10,
+            "source_tva": "choix de Bruno",
+        }]},
+    )
+
+    assert reponse.status_code == 200
+    ligne = reponse.json()["lignes"][0]
+    assert (ligne["quantite"], ligne["total_ht"], ligne["pose_ht"]) == (4, 1920, 440)
+    assert reponse.json()["totaux"]["total_ht"] == 2360
+    assert reponse.json()["totaux"]["total_ttc"] == 2596
+    assert any("UPDATE pre_devis" in requete for requete, _ in connexion.requetes)
+
+
+def test_patch_refuse_de_modifier_un_pre_devis_deja_decide(client, monkeypatch):
+    connexion = FausseConnexion({
+        "statut": "validé",
+        "brouillon": deepcopy(BROUILLON),
+    })
+    monkeypatch.setattr(routes.db, "ecrire", lambda fonction: fonction(connexion))
+
+    reponse = client.patch(
+        f"/pre-devis/{ID}",
+        json={"lignes": [{
+            "ref": "VR-ELEC",
+            "designation": "Volet roulant électrique",
+            "quantite": 3,
+            "prix_unitaire_ht": 495,
+            "tva": 5.5,
+            "source_tva": "RGE-VOLET-04",
+        }]},
+    )
+
+    assert reponse.status_code == 409
+
+
+def test_post_pre_devis_flux_transmet_les_etapes_et_le_resultat(client, monkeypatch):
+    connexion = FausseConnexion({"id": ID})
+
+    def calculer(note, progression_fn=None):
+        progression_fn("tarifs")
+        progression_fn("modele")
+        return BROUILLON
+
+    monkeypatch.setattr(routes, "calculer_pre_devis", calculer)
+    monkeypatch.setattr(routes.db, "ecrire", lambda fonction: fonction(connexion))
+
+    reponse = client.post(
+        "/pre-devis/progression",
+        json={"note": "Note fictive"},
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.headers["content-type"].startswith("text/event-stream")
+    evenements = [
+        json.loads(ligne.removeprefix("data: "))
+        for ligne in reponse.text.splitlines()
+        if ligne.startswith("data: ")
+    ]
+    assert [e["etape"] for e in evenements if e["type"] == "etape"] == [
+        "tarifs", "modele", "enregistrement",
+    ]
+    assert evenements[-1]["type"] == "resultat"
+    assert evenements[-1]["pre_devis"]["id"] == str(ID)
+
+
 def test_post_pre_devis_note_vide_refusee(client):
     assert client.post("/pre-devis", json={"note": ""}).status_code == 422
+
+
+def test_photo_est_transcrite_par_le_modele_local(client, monkeypatch):
+    monkeypatch.setattr(routes, "lire_note_image", lambda image: "Deux fenêtres PVC.")
+
+    reponse = client.post(
+        "/pre-devis/lire-photo",
+        files={"image": ("note.jpg", b"image-test", "image/jpeg")},
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.json() == {"note": "Deux fenêtres PVC."}
+
+
+def test_photo_refuse_un_format_non_pris_en_charge(client):
+    reponse = client.post(
+        "/pre-devis/lire-photo",
+        files={"image": ("note.gif", b"image-test", "image/gif")},
+    )
+
+    assert reponse.status_code == 415
+
+
+def test_audio_est_transcrit_localement(client, monkeypatch):
+    monkeypatch.setattr(
+        routes, "transcrire_audio_local", lambda audio, suffixe: "Deux fenêtres PVC."
+    )
+
+    reponse = client.post(
+        "/pre-devis/transcrire-audio",
+        files={"audio": ("note.webm", b"audio-test", "audio/webm")},
+    )
+
+    assert reponse.status_code == 200
+    assert reponse.json() == {"note": "Deux fenêtres PVC."}
 
 
 def test_post_pre_devis_cle_claude_absente_message_clair(client, monkeypatch):
