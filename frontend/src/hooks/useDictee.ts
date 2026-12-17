@@ -1,86 +1,107 @@
 import { useEffect, useRef, useState } from 'react'
+import { transcrireAudio } from '@/api/services'
 
-// Dictée vocale avec la reconnaissance vocale du navigateur (Web Speech API).
-// Disponible sur Chrome, Edge et Safari ; pas sur Firefox (le bouton est alors masqué).
-// Attention : sur Chrome, l'audio est transcrit par les serveurs de Google.
+const TYPES_AUDIO = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4']
 
-// Types minimaux : l'API n'est pas encore décrite dans les types standards de TypeScript.
-type ResultatReco = { isFinal: boolean; 0: { transcript: string } }
-type EvenementReco = { resultIndex: number; results: ArrayLike<ResultatReco> }
-type Reconnaissance = {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  onresult: ((e: EvenementReco) => void) | null
-  onerror: ((e: { error: string }) => void) | null
-  onend: (() => void) | null
-  start(): void
-  stop(): void
-  abort(): void
-}
-type ConstructeurReco = new () => Reconnaissance
-
-const fenetre = window as unknown as {
-  SpeechRecognition?: ConstructeurReco
-  webkitSpeechRecognition?: ConstructeurReco
-}
-const Reco = fenetre.SpeechRecognition ?? fenetre.webkitSpeechRecognition
-
-const messages: Record<string, string> = {
-  'not-allowed': 'Accès au micro refusé : autorisez-le dans les réglages du navigateur.',
-  'service-not-allowed': 'Accès au micro refusé : autorisez-le dans les réglages du navigateur.',
-  'audio-capture': 'Aucun micro détecté.',
-  'no-speech': 'Aucune voix détectée. Réessayez en parlant près du micro.',
-  network: 'La dictée a besoin d’une connexion internet.',
+function messageErreur(erreur: unknown) {
+  if (erreur instanceof DOMException && erreur.name === 'NotAllowedError')
+    return 'Accès au micro refusé : autorisez-le dans les réglages du navigateur.'
+  if (erreur instanceof DOMException && erreur.name === 'NotFoundError')
+    return 'Aucun micro détecté.'
+  if (erreur instanceof Error) return erreur.message
+  return 'La dictée a échoué. Vérifiez le micro et réessayez.'
 }
 
-/** onTexte reçoit chaque phrase reconnue, une fois terminée. */
+/** Enregistre depuis le navigateur, puis transcrit localement via l'API du projet. */
 export function useDictee(onTexte: (texte: string) => void) {
   const [ecoute, setEcoute] = useState(false)
-  const [provisoire, setProvisoire] = useState('') // phrase en cours, pas encore terminée
+  const [traitement, setTraitement] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
-  const reco = useRef<Reconnaissance | null>(null)
+  const enregistreur = useRef<MediaRecorder | null>(null)
+  const flux = useRef<MediaStream | null>(null)
+  const morceaux = useRef<Blob[]>([])
   const rappel = useRef(onTexte)
 
   useEffect(() => {
     rappel.current = onTexte
   }, [onTexte])
 
-  // Quitter la page coupe le micro
-  useEffect(() => () => reco.current?.abort(), [])
-
-  function demarrer() {
-    if (!Reco || reco.current) return
-    const r = new Reco()
-    r.lang = 'fr-FR'
-    r.continuous = true
-    r.interimResults = true
-
-    r.onresult = (e) => {
-      let enCours = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const res = e.results[i]
-        if (res.isFinal) rappel.current(res[0].transcript.trim())
-        else enCours += res[0].transcript
+  useEffect(
+    () => () => {
+      if (enregistreur.current && enregistreur.current.state !== 'inactive') {
+        enregistreur.current.onstop = null
+        enregistreur.current.onerror = null
+        enregistreur.current.stop()
       }
-      setProvisoire(enCours)
-    }
-    r.onerror = (e) => {
-      if (e.error !== 'aborted') setErreur(messages[e.error] ?? 'La dictée s’est interrompue.')
-    }
-    r.onend = () => {
-      reco.current = null
-      setEcoute(false)
-      setProvisoire('')
-    }
+      flux.current?.getTracks().forEach((piste) => piste.stop())
+    },
+    [],
+  )
 
+  async function demarrer() {
+    if (!disponible || enregistreur.current || traitement) return
     setErreur(null)
-    r.start()
-    reco.current = r
-    setEcoute(true)
+
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true })
+      flux.current = media
+      const type = TYPES_AUDIO.find((candidat) => MediaRecorder.isTypeSupported(candidat))
+      const recorder = new MediaRecorder(media, type ? { mimeType: type } : undefined)
+      morceaux.current = []
+      enregistreur.current = recorder
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) morceaux.current.push(event.data)
+      }
+      recorder.onerror = () => {
+        setErreur("L'enregistrement du micro a échoué.")
+        setEcoute(false)
+      }
+      recorder.onstop = () => {
+        const contenu = new Blob(morceaux.current, {
+          type: recorder.mimeType || morceaux.current[0]?.type || 'audio/webm',
+        })
+        morceaux.current = []
+        enregistreur.current = null
+        flux.current?.getTracks().forEach((piste) => piste.stop())
+        flux.current = null
+        setEcoute(false)
+
+        if (!contenu.size) {
+          setErreur('Aucune voix enregistrée. Réessayez près du micro.')
+          return
+        }
+
+        const typeContenu = contenu.type || 'audio/webm'
+        const extension = typeContenu.split(';')[0].split('/')[1] || 'webm'
+        const fichier = new File([contenu], `dictee.${extension}`, { type: typeContenu })
+        setTraitement(true)
+        void transcrireAudio(fichier)
+          .then(({ note }) => {
+            if (note.trim()) rappel.current(note.trim())
+            else setErreur('Aucune parole détectée. Réessayez près du micro.')
+          })
+          .catch((cause: unknown) => setErreur(messageErreur(cause)))
+          .finally(() => setTraitement(false))
+      }
+
+      recorder.start()
+      setEcoute(true)
+    } catch (cause) {
+      flux.current?.getTracks().forEach((piste) => piste.stop())
+      flux.current = null
+      setErreur(messageErreur(cause))
+    }
   }
 
-  const arreter = () => reco.current?.stop()
+  function arreter() {
+    if (enregistreur.current?.state === 'recording') enregistreur.current.stop()
+  }
 
-  return { disponible: Boolean(Reco), ecoute, provisoire, erreur, demarrer, arreter }
+  const disponible =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined'
+
+  return { disponible, ecoute, traitement, erreur, demarrer, arreter }
 }
