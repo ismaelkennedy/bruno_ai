@@ -12,7 +12,7 @@ import {
 import { getDashboard } from '@/api/services'
 import { BandeauAVerifier } from '@/components/domain/BandeauAVerifier'
 import { StatutBadge } from '@/components/domain/StatutBadge'
-import { Badge, Card, Chargement, Erreur } from '@/components/ui'
+import { Badge, Card, Chargement, Erreur, TitrePage } from '@/components/ui'
 import { useApi } from '@/hooks/useApi'
 import { useTitre } from '@/hooks/useTitre'
 import { date, euros, eurosRonds, mois, pourcent } from '@/lib/format'
@@ -20,9 +20,9 @@ import type { Dashboard } from '@/types/api'
 
 function Kpi({ label, valeur, detail }: { label: string; valeur: string; detail: string }) {
   return (
-    <div className="rounded-md border border-line bg-white p-4">
-      <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-bold">{valeur}</p>
+    <div className="rounded-md border border-line border-t-4 border-t-brand bg-white p-4">
+      <p className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">{label}</p>
+      <p className="mt-1 text-3xl font-extrabold tracking-tight">{valeur}</p>
       <p className="mt-1 text-xs text-muted">{detail}</p>
     </div>
   )
@@ -50,8 +50,8 @@ function GraphiqueCA({ d }: { d: Dashboard }) {
           />
           <Tooltip formatter={(v) => euros(Number(v))} cursor={{ fill: '#f4f4f2' }} />
           <Legend wrapperStyle={{ fontSize: 13 }} />
-          <Bar dataKey="signe" name="Prévu (devis signés)" fill="#f27c00" radius={[2, 2, 0, 0]} />
-          <Bar dataKey="encaisse" name="Encaissé" fill="#222221" radius={[2, 2, 0, 0]} />
+          <Bar dataKey="signe" name="Prévu (devis signés)" fill="#f27c00" />
+          <Bar dataKey="encaisse" name="Encaissé" fill="#222221" />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -74,18 +74,19 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Bonjour Bruno</h1>
-          <p className="text-muted">Voici où en sont vos devis et vos chantiers.</p>
-        </div>
-        <Link
-          to="/pre-devis"
-          className="rounded-sm bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95"
-        >
-          + Nouveau pré-devis
-        </Link>
-      </div>
+      <TitrePage
+        titre="Bonjour Bruno"
+        action={
+          <Link
+            to="/pre-devis"
+            className="rounded-sm bg-brand px-4 py-2 text-sm font-bold text-ink hover:brightness-95"
+          >
+            + Nouveau pré-devis
+          </Link>
+        }
+      >
+        Voici où en sont vos devis et vos chantiers.
+      </TitrePage>
 
       <BandeauAVerifier aVerifier={d.a_verifier} />
 

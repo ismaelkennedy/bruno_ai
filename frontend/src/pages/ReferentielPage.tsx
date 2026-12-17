@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { questionsSuggerees } from '@/api/mocks/referentiel'
 import { poserQuestion } from '@/api/services'
-import { Badge, Button, Card, Spinner } from '@/components/ui'
+import { Badge, Button, Card, Spinner, TitrePage } from '@/components/ui'
 import { useTitre } from '@/hooks/useTitre'
 import type { ReponseReferentiel } from '@/types/api'
 
@@ -34,12 +34,9 @@ export function ReferentielPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold">Question au référentiel</h1>
-        <p className="text-muted">
-          TVA, règles RGE, majorations, accords fournisseurs : chaque réponse cite sa source.
-        </p>
-      </div>
+      <TitrePage titre="Question au référentiel">
+        TVA, règles RGE, majorations, accords fournisseurs : chaque réponse cite sa source.
+      </TitrePage>
 
       <Card>
         {echanges.length === 0 && (

@@ -64,21 +64,23 @@ export function PanneauAFaire({ elements }: { elements: ElementAFaire[] }) {
       {/* ---------- Grand écran ---------- */}
       <aside aria-label="À faire" className="hidden shrink-0 lg:block">
         {deplie ? (
-          <div className="sticky top-4 w-72 rounded-md border border-line border-t-4 border-t-brand bg-white p-4 motion-safe:animate-glisser">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-bold">
-                À faire <span className="text-muted">· {total}</span>
+          <div className="sticky top-4 w-72 overflow-hidden rounded-md border border-line bg-white motion-safe:animate-glisser">
+            <div className="flex items-center justify-between gap-2 border-b-4 border-brand bg-ink px-4 py-3 text-white">
+              <h2 className="text-sm font-bold tracking-[0.08em] uppercase">
+                À faire <span className="text-brand">· {total}</span>
               </h2>
               <button
                 type="button"
                 onClick={() => setDeplie(false)}
-                className="rounded-sm px-2 py-1 text-sm text-muted hover:bg-surface hover:text-ink"
+                className="rounded-sm px-2 py-1 text-sm text-white/70 hover:bg-white/10 hover:text-white"
                 aria-label="Replier le panneau À faire"
               >
                 »
               </button>
             </div>
-            <Liste elements={elements} />
+            <div className="p-3">
+              <Liste elements={elements} />
+            </div>
           </div>
         ) : (
           <button

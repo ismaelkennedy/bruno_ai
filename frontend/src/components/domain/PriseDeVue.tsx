@@ -66,7 +66,7 @@ export function PriseDeVue({
   }
 
   const bouton =
-    'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-40'
+    'inline-flex items-center gap-2 rounded-sm px-4 py-2 text-sm font-bold disabled:opacity-40'
 
   return (
     <dialog
