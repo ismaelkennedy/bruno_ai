@@ -4,12 +4,14 @@ Ordre des étapes :
 1. les regex (extraction.py) lisent les informations à forme fixe de la note : sûr et vérifiable ;
 2. Claude lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
 3. on compare les deux : un désaccord devient une question pour Bruno, jamais un choix au hasard ;
-4. le graphe donne les règles de TVA possibles et les majorations déclenchées par le chantier.
+4. le graphe donne les majorations déclenchées par le chantier ;
+5. la TVA de chaque ligne est décidée par un arbre de décision (tva.py) avec les règles du graphe.
 """
 import json
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
+from backend.app.agent import tva
 from backend.app.agent.extraction import extraire, faits_pour_claude, type_ouvrage
 from backend.app.rag.rag import demander, lire, lire_tarifs
 
@@ -28,6 +30,7 @@ _REGLES_QUERY = """
     WHERE p.ref IN $refs
     OPTIONAL MATCH (r:Regle)-[:S_APPLIQUE_A]->(c)
     RETURN p.ref AS ref, c.nom AS categorie,
+           p.valeur_thermique AS valeur_thermique, p.mesure_thermique AS mesure_thermique,
            collect(DISTINCT CASE WHEN r IS NULL THEN null ELSE {
                code: r.code,
                type_regle: r.type_regle,
@@ -39,6 +42,13 @@ _REGLES_QUERY = """
                mention_devis: r.mention_devis,
                source: r.source
            } END) AS regles
+"""
+
+# Les taux qui ne dépendent pas du produit : rénovation sans critère RGE (10 %), taux normal (20 %)
+_CONTEXTES_TVA_QUERY = """
+    MATCH (r:Regle)-[:S_APPLIQUE_DANS]->(c:ContexteTVA)
+    RETURN c.code AS contexte, r.code AS code, r.taux_tva AS taux_tva,
+           r.condition AS condition, r.mention_devis AS mention_devis, r.source AS source
 """
 
 
@@ -147,7 +157,7 @@ def pre_devis(
     for tarif, quantite in selections:
         produit = tarif["produit"]
         prix = Decimal(str(tarif["prix_vente_ht"]))
-        total = (prix * quantite).quantize(Decimal("0.01"))
+        total = (prix * quantite).quantize(Decimal("0.01"), ROUND_HALF_UP)
         ref = tarif.get("ref_referentiel")
         type_lien = tarif.get("lien_referentiel")
         lien_regles = regles_par_ref.get(ref, {}) if ref else {}
@@ -172,11 +182,6 @@ def pre_devis(
                 f"Confirmer que les règles du produit de référence conviennent "
                 f"à {produit} (lien : {type_lien or 'non précisé'}).",
             )
-        _ajouter_question(
-            questions,
-            f"Confirmer la TVA applicable au produit {produit} et au chantier.",
-        )
-
         lignes.append({
             "ref": produit,
             "designation": tarif["designation"],
@@ -191,6 +196,7 @@ def pre_devis(
             "regles_candidates": regles_candidates,
             "tva": None,
             "source_tva": None,
+            "_produit_referentiel": lien_regles or None,
         })
 
     # 3. Comparer Claude et les regex
@@ -208,16 +214,57 @@ def pre_devis(
     if usage == "inconnu":
         _ajouter_question(questions, "Le chantier concerne-t-il un logement ou un local ?")
 
+    # 5. La TVA : arbre de décision du code, taux et seuils du graphe
+    _appliquer_tva(lignes, age, usage, faits, lire_fn, questions)
+
     return {
         "statut": "brouillon",
         "age_batiment_annees": age,
         "usage": usage,
         "lignes": lignes,
         "majorations": majorations,
+        "totaux": tva.totaux(lignes),
         "chantier": {cle: valeur for cle, valeur in faits.items() if cle != "ouvrages"},
         "ouvrages_lus": faits["ouvrages"],
         "questions": questions,
     }
+
+
+def _appliquer_tva(lignes, age, usage, faits, lire_fn, questions):
+    """Donne à chaque ligne son taux, la règle source et ce qui reste à vérifier."""
+    produits = [ligne.pop("_produit_referentiel") for ligne in lignes]
+    if not lignes:
+        return
+    regles_contexte = {
+        regle["contexte"]: regle
+        for regle in lire_fn(_CONTEXTES_TVA_QUERY)
+        if isinstance(regle, dict) and regle.get("contexte")
+    }
+    # Une note qui cite logements et local rend tout le chantier mixte
+    usage_tva = "mixte" if faits.get("usage") == "mixte" else usage
+
+    for ligne, produit in zip(lignes, produits):
+        decision = tva.decider(
+            age=age, usage=usage_tva, produit=produit,
+            regles_contexte=regles_contexte, lien_referentiel=ligne["lien_referentiel"],
+        )
+        ligne.update(decision)
+        if decision["tva"] is None:
+            ligne["montant_tva"] = ligne["total_ttc"] = None
+            _ajouter_question(questions, f"TVA de {ligne['ref']} : {decision['tva_raison']}")
+        else:
+            montant = (Decimal(str(ligne["total_ht"])) * Decimal(str(decision["tva"])) / 100
+                       ).quantize(Decimal("0.01"), ROUND_HALF_UP)
+            ligne["montant_tva"] = float(montant)
+            ligne["total_ttc"] = float(Decimal(str(ligne["total_ht"])) + montant)
+        for point in decision["tva_a_confirmer"]:
+            _ajouter_question(questions, f"TVA de {ligne['ref']} : {point}")
+
+    if any(ligne["tva"] in (5.5, 10.0) for ligne in lignes):
+        _ajouter_question(
+            questions,
+            "TVA réduite : le client doit signer l'attestation de TVA avant les travaux.",
+        )
 
 
 def _comparer_age_et_usage(age, usage, faits, questions):
