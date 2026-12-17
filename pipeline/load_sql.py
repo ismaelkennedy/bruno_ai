@@ -1,7 +1,7 @@
 """Crée les tables et y range les CSV propres.
 
 Lancer : python pipeline/load_sql.py [--referentiel-seul]
-L'adresse de la base est lue dans le fichier .env (NEON_DATABASE_URL).
+L'adresse de la base est lue dans le fichier .env (DATABASE_URL, sinon NEON_DATABASE_URL).
 On peut relancer le script : une ligne déjà présente est mise à jour.
 """
 import argparse
@@ -16,7 +16,6 @@ from psycopg import sql
 
 RACINE = Path(__file__).resolve().parent.parent
 CSV = RACINE / "data" / "processed"
-RAW = RACINE / "data" / "raw"
 RELATIONS = RACINE / "data" / "relations"
 SCHEMA = RACINE / "backend" / "sql" / "schema.sql"
 
@@ -92,7 +91,7 @@ def charger(connexion, inclure_historique=True):
     """Crée les tables, charge le référentiel et éventuellement l'historique."""
     connexion.execute(SCHEMA.read_text(encoding="utf-8"))
 
-    sources = {"categories": RELATIONS, "correspondances": RAW}
+    sources = {"categories": RELATIONS, "correspondances": CSV.parent}
     tables_a_lire = list(TABLES_REFERENTIEL)
     if inclure_historique:
         tables_a_lire.extend(TABLES_HISTORIQUES)
@@ -166,9 +165,9 @@ def main():
     args = parser.parse_args()
 
     load_dotenv(RACINE / ".env")
-    adresse = os.getenv("NEON_DATABASE_URL")
+    adresse = os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL")
     if not adresse:
-        sys.exit("NEON_DATABASE_URL est vide : remplissez le fichier .env")
+        sys.exit("DATABASE_URL est vide : remplissez le fichier .env")
     # Si une étape échoue, rien n'est enregistré dans la base
     with psycopg.connect(adresse, connect_timeout=15, prepare_threshold=None) as connexion:
         attendu = charger(connexion, inclure_historique=not args.referentiel_seul)
