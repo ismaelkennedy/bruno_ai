@@ -100,3 +100,70 @@ def test_quantite_invalide_refusee():
             ])),
             tarifs_fn=lambda: [tarif()],
         )
+
+
+# ---------- Regex + Claude : les désaccords deviennent des questions ----------
+
+FENETRE = {"produit": "FEN-PVC-2V", "designation": "Fenêtre PVC 2 vantaux",
+           "ref_referentiel": "PVC-FEN-CONF-04"}
+
+MAJORATION_ACCES = {"code": "MAJ-CHNT-ACCES-08", "contrainte": "ETAGE_SANS_ASCENSEUR",
+                    "majoration_pose_pct": 15.0, "mention_devis": "Supplément étage",
+                    "source": "CGV FFB"}
+
+
+def faux_graphe(requete, **parametres):
+    """Répond comme Neo4j : majorations pour les contraintes, rien pour les règles de TVA."""
+    if "SE_DECLENCHE_SI" in requete:
+        assert parametres["codes"] == ["ETAGE_SANS_ASCENSEUR"]
+        return [MAJORATION_ACCES]
+    return []
+
+
+def test_pasquier_majoration_du_graphe_et_quantite_contredite():
+    claude = Mock(return_value=demande(
+        age_batiment_annees=None,
+        lignes=[{"produit": "FEN-PVC-2V", "quantite": 3}],  # la note dit 4
+    ))
+    resultat = pre_devis(
+        "Pasquier - appart 3e étage SANS ascenseur !!\n4 fenêtres pvc 2v, dont 1 cintrée (?? demander kpro)",
+        demander_fn=claude,
+        tarifs_fn=lambda: [tarif(**FENETRE)],
+        lire_fn=faux_graphe,
+    )
+
+    # Claude a reçu les informations sûres lues par les regex
+    note_envoyee = claude.call_args.args[0]
+    assert "Étage : 3." in note_envoyee and "Sans ascenseur." in note_envoyee
+    # La majoration vient du graphe, avec son code de règle
+    assert resultat["majorations"] == [MAJORATION_ACCES]
+    assert resultat["chantier"]["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]
+    # Le désaccord sur la quantité est une question, pas un choix
+    assert any("la note indique 4, le brouillon 3" in q for q in resultat["questions"])
+    assert any("cintrée" in q for q in resultat["questions"])
+
+
+def test_age_lu_dans_la_note_complete_claude():
+    resultat = pre_devis(
+        "Maison de 1978. Une baie coulissante alu 240.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None, lignes=[{"produit": "BAIE-ALU-240", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=Mock(return_value=[]),
+    )
+    assert resultat["age_batiment_annees"] >= 48
+    assert not any("Quel âge" in q for q in resultat["questions"])
+    assert resultat["majorations"] == []
+
+
+def test_tilleuls_tva_mixte_et_ouvrage_oublie():
+    resultat = pre_devis(
+        "SCI Tilleuls : 6 logements, 12 fen alu 1v + 6 PE\nlocal commercial au RDC",
+        demander_fn=Mock(return_value=demande(
+            lignes=[{"produit": "FEN-PVC-2V", "quantite": 12}])),  # les 6 PE sont oubliées
+        tarifs_fn=lambda: [tarif(**FENETRE)],
+        lire_fn=Mock(return_value=[]),
+    )
+    assert any("TVA mixte" in q for q in resultat["questions"])
+    assert any("porte entree" in q and "absent du brouillon" in q for q in resultat["questions"])
+    assert resultat["chantier"]["usage"] == "mixte"
