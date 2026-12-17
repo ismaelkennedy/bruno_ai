@@ -38,3 +38,15 @@ Les prix restent lus dans PostgreSQL et les règles dans Neo4j. Le pré-devis
 reste à relire et valider par Bruno. La dictée directe enregistre depuis le
 navigateur puis envoie l'audio à l'API locale pour transcription par Whisper ;
 aucun service de reconnaissance vocale tiers n'est utilisé.
+
+## Vérifier l'état de l'outil
+
+Ouvrir **État de l'outil** dans le menu pour contrôler PostgreSQL, Neo4j, les
+tarifs, Ollama et le modèle Whisper. Le contrôle est en lecture seule : il ne
+génère ni ne sauvegarde de devis et ne télécharge aucun modèle. Il confirme la
+présence de l'API Anthropic, mais ne la contacte pas. À noter : les questions
+posées dans la page Référentiel utilisent encore cette API externe.
+
+Un statut opérationnel confirme la disponibilité des services, pas la justesse
+métier des règles ni la qualité d'un devis. Il faut toujours relire et tester
+les calculs avec un cas fictif.
