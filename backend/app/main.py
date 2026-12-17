@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import db
-from backend.app.routes import alertes, dashboard, pre_devis, referentiel
+from backend.app.routes import alertes, dashboard, monitoring, pre_devis, referentiel
 
 load_dotenv(db.RACINE / ".env")
 
@@ -46,6 +46,7 @@ app.include_router(dashboard.router)
 app.include_router(alertes.router)
 app.include_router(pre_devis.router)
 app.include_router(referentiel.router)
+app.include_router(monitoring.router)
 
 
 @app.get("/sante", tags=["Santé"], summary="Vérifie que l'API et la base répondent")
