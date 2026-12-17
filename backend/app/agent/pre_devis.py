@@ -1,8 +1,27 @@
-"""Prepare a quote draft from a commercial note."""
+"""Prepare a quote draft from a commercial note.
+
+Ordre des étapes :
+1. les regex (extraction.py) lisent les informations à forme fixe de la note : sûr et vérifiable ;
+2. Claude lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
+3. on compare les deux : un désaccord devient une question pour Bruno, jamais un choix au hasard ;
+4. le graphe donne les règles de TVA possibles et les majorations déclenchées par le chantier.
+"""
 import json
+from collections import defaultdict
 from decimal import Decimal
 
+from backend.app.agent.extraction import extraire, faits_pour_claude, type_ouvrage
 from backend.app.rag.rag import demander, lire, lire_tarifs
+
+# Les majorations de pose déclenchées par les contraintes du chantier (étage sans ascenseur…)
+_MAJORATIONS_QUERY = """
+    MATCH (r:Regle)-[:SE_DECLENCHE_SI]->(c:ContrainteChantier)
+    WHERE c.code IN $codes
+    RETURN r.code AS code, c.code AS contrainte,
+           r.majoration_pose_pct AS majoration_pose_pct,
+           r.mention_devis AS mention_devis, r.source AS source
+    ORDER BY r.code
+"""
 
 _REGLES_QUERY = """
     MATCH (p:Produit)-[:APPARTIENT_A]->(c:Categorie)
@@ -60,7 +79,17 @@ def pre_devis(
         {"produit": tarif["produit"], "designation": tarif["designation"]}
         for tarif in tarifs
     ]
-    info = demander_fn(note.strip(), catalogue)
+    # 1. Les regex d'abord : ce qui s'écrit toujours de la même façon
+    faits = extraire(note)
+
+    # 2. Claude ensuite, avec les informations sûres pour ne pas les contredire
+    note_pour_claude = note.strip()
+    if lignes_sures := faits_pour_claude(faits):
+        note_pour_claude += (
+            "\n\nInformations relevées automatiquement dans la note (sûres) :\n- "
+            + "\n- ".join(lignes_sures)
+        )
+    info = demander_fn(note_pour_claude, catalogue)
     if not isinstance(info, dict):
         raise ValueError("Le modèle n'a pas renvoyé un objet de devis structuré.")
 
@@ -164,6 +193,16 @@ def pre_devis(
             "source_tva": None,
         })
 
+    # 3. Comparer Claude et les regex
+    age, usage = _comparer_age_et_usage(age, usage, faits, questions)
+    _comparer_quantites(lignes, faits, questions)
+    _questions_du_chantier(faits, questions)
+
+    # 4. Les majorations de pose : les règles viennent du graphe, pas du code
+    majorations = []
+    if faits["contraintes"]:
+        majorations = lire_fn(_MAJORATIONS_QUERY, codes=faits["contraintes"])
+
     if age is None:
         _ajouter_question(questions, "Quel âge a le bâtiment ?")
     if usage == "inconnu":
@@ -174,8 +213,85 @@ def pre_devis(
         "age_batiment_annees": age,
         "usage": usage,
         "lignes": lignes,
+        "majorations": majorations,
+        "chantier": {cle: valeur for cle, valeur in faits.items() if cle != "ouvrages"},
+        "ouvrages_lus": faits["ouvrages"],
         "questions": questions,
     }
+
+
+def _comparer_age_et_usage(age, usage, faits, questions):
+    """L'âge et l'usage lus par les regex sont sûrs : ils complètent ou contredisent Claude."""
+    age_lu = faits.get("age_batiment_annees")
+    if age_lu is not None:
+        if age is not None and age != age_lu:
+            _ajouter_question(
+                questions,
+                f"Âge du bâtiment : la note indique {faits['annee_construction']} "
+                f"({age_lu} ans), le brouillon {age} ans. Lequel est juste ?",
+            )
+        age = age_lu
+
+    usage_lu = faits.get("usage")
+    if usage_lu == "mixte":
+        _ajouter_question(
+            questions,
+            "La note cite des logements et un local : TVA mixte. "
+            "Quelles lignes concernent le local (TVA à 20 %) ?",
+        )
+    elif usage_lu and usage == "inconnu":
+        usage = usage_lu
+    elif usage_lu and usage != usage_lu:
+        _ajouter_question(
+            questions,
+            f"Usage : la note parle de {usage_lu}, le brouillon de {usage}. Lequel est juste ?",
+        )
+    return age, usage
+
+
+def _comparer_quantites(lignes, faits, questions):
+    """Chaque quantité écrite dans la note doit se retrouver dans le brouillon."""
+    au_brouillon = defaultdict(int)
+    for ligne in lignes:
+        if type_ := type_ouvrage(ligne["designation"]):
+            au_brouillon[type_] += ligne["quantite"]
+
+    for type_, lu in faits["ouvrages"].items():
+        nom = type_.replace("_", " ")
+        if type_ not in au_brouillon:
+            _ajouter_question(
+                questions,
+                f"La note cite : {nom} (« {lu['extraits'][0]} »), absent du brouillon. À ajouter ?",
+            )
+        elif lu["quantite"] is not None and lu["quantite"] != au_brouillon[type_]:
+            _ajouter_question(
+                questions,
+                f"Quantité de {nom} : la note indique {lu['quantite']}, "
+                f"le brouillon {au_brouillon[type_]}. Laquelle est juste ?",
+            )
+
+
+def _questions_du_chantier(faits, questions):
+    """Ce que la note dit du chantier et qui demande une décision de Bruno."""
+    if faits.get("depose") == "mentionnée":
+        _ajouter_question(
+            questions,
+            "La note parle de dépose : dépose totale de l'ancien dormant (+25 % de pose) "
+            "ou pose en rénovation ?",
+        )
+    if faits.get("etage", 0) >= 2 and "ascenseur" not in faits:
+        _ajouter_question(
+            questions,
+            f"Chantier au {faits['etage']}e étage : y a-t-il un ascenseur ? (sinon +15 % de pose)",
+        )
+    if faits.get("acces_difficile"):
+        _ajouter_question(
+            questions,
+            f"Accès difficile noté (« {faits['extraits']['acces_difficile']} ») : "
+            "prévoir du personnel ou du matériel en plus ?",
+        )
+    for doute in faits.get("doutes_dans_la_note", []):
+        _ajouter_question(questions, f"Point laissé en suspens dans la note : « {doute} »")
 
 
 if __name__ == "__main__":
