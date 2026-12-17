@@ -1,6 +1,6 @@
 """Vérifie l'API sans base de données : découpage des requêtes, tableau de bord et alertes.
 
-Lancer depuis la racine du projet : python -m pytest backend/tests
+Lancer depuis la racine du projet : uv run python -m pytest tests/test_api.py
 """
 from datetime import date
 from decimal import Decimal
