@@ -2,7 +2,7 @@
 
 Ordre des étapes :
 1. les regex (extraction.py) lisent les informations à forme fixe de la note : sûr et vérifiable ;
-2. Claude lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
+2. le modèle configuré lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
 3. on compare les deux : un désaccord devient une question pour Bruno, jamais un choix au hasard ;
 4. le graphe donne les majorations déclenchées par le chantier ; la pose est chiffrée
    avec les temps du référentiel, majorations comprises (chiffrage.py) ;
@@ -61,6 +61,50 @@ def _ajouter_question(questions, question):
         questions.append(question)
 
 
+def _normaliser_selections(selections, ouvrages, questions):
+    """Regroupe les doublons et reprend une quantité explicitement lue si le produit est unique."""
+    regroupees = {}
+    doublons = set()
+    for tarif, quantite in selections:
+        code = tarif["produit"]
+        if code in regroupees:
+            regroupees[code][1] += quantite
+            doublons.add(code)
+        else:
+            regroupees[code] = [tarif, quantite]
+
+    for code in sorted(doublons):
+        _ajouter_question(
+            questions,
+            f"Le modèle a répété le produit {code} : les lignes identiques ont été regroupées.",
+        )
+
+    codes_par_type = defaultdict(set)
+    for code, (tarif, _) in regroupees.items():
+        type_produit = type_ouvrage(tarif["designation"])
+        if type_produit:
+            codes_par_type[type_produit].add(code)
+
+    for type_produit, ouvrage in ouvrages.items():
+        quantite_note = ouvrage.get("quantite")
+        codes = codes_par_type.get(type_produit, set())
+        if type(quantite_note) is not int or len(codes) != 1:
+            continue
+
+        code = next(iter(codes))
+        quantite_modele = regroupees[code][1]
+        if quantite_modele != quantite_note:
+            regroupees[code][1] = quantite_note
+            nom = type_produit.replace("_", " ")
+            _ajouter_question(
+                questions,
+                f"Quantité de {nom} ajustée à {quantite_note} d'après la note "
+                f"(le modèle proposait {quantite_modele}). Confirmer le produit choisi.",
+            )
+
+    return [(tarif, quantite) for tarif, quantite in regroupees.values()]
+
+
 def pre_devis(
     note,
     *,
@@ -69,6 +113,7 @@ def pre_devis(
     tarifs_fn=None,
     forfait_fn=None,
     clients_fn=None,
+    progression_fn=None,
 ):
     """Return a cautious draft; uncertain prices and VAT require human review."""
     if not isinstance(note, str) or not note.strip():
@@ -80,6 +125,8 @@ def pre_devis(
     forfait_fn = forfait_fn or lire_forfait_pose
     clients_fn = clients_fn or lire_clients
 
+    if progression_fn:
+        progression_fn("tarifs")
     tarifs = tarifs_fn()
     if not tarifs:
         raise RuntimeError("La table tarifs_perso ne contient aucun tarif.")
@@ -98,6 +145,8 @@ def pre_devis(
         for tarif in tarifs
     ]
     # 1. Les regex d'abord : ce qui s'écrit toujours de la même façon
+    if progression_fn:
+        progression_fn("lecture_note")
     faits = extraire(note)
     client = trouver_client(note, clients_fn())
 
@@ -108,6 +157,8 @@ def pre_devis(
             "\n\nInformations relevées automatiquement dans la note (sûres) :\n- "
             + "\n- ".join(lignes_sures)
         )
+    if progression_fn:
+        progression_fn("modele")
     info = demander_fn(note_pour_claude, catalogue)
     if not isinstance(info, dict):
         raise ValueError("Le modèle n'a pas renvoyé un objet de devis structuré.")
@@ -130,7 +181,6 @@ def pre_devis(
         raise ValueError("Les lignes proposées par le modèle sont invalides.")
 
     selections = []
-    refs_referentiel = set()
     for demande in demandes:
         if not isinstance(demande, dict):
             raise ValueError("Une ligne proposée par le modèle est invalide.")
@@ -149,11 +199,17 @@ def pre_devis(
             )
             continue
         selections.append((tarif, quantite))
-        ref = tarif.get("ref_referentiel")
-        if isinstance(ref, str) and ref:
-            refs_referentiel.add(ref)
+
+    selections = _normaliser_selections(selections, faits["ouvrages"], questions)
+    refs_referentiel = {
+        tarif["ref_referentiel"]
+        for tarif, _ in selections
+        if isinstance(tarif.get("ref_referentiel"), str) and tarif["ref_referentiel"]
+    }
 
     regles_par_ref = {}
+    if progression_fn:
+        progression_fn("referentiel")
     if refs_referentiel:
         lignes_regles = lire_fn(_REGLES_QUERY, refs=sorted(refs_referentiel))
         regles_par_ref = {
@@ -219,6 +275,8 @@ def pre_devis(
     _questions_du_chantier(faits, questions)
 
     # 4. La pose et ses majorations : temps, taux horaire et pourcentages viennent du graphe
+    if progression_fn:
+        progression_fn("pose")
     majorations = []
     if faits["contraintes"]:
         majorations = lire_fn(_MAJORATIONS_QUERY, codes=faits["contraintes"])
@@ -253,6 +311,8 @@ def pre_devis(
         _ajouter_question(questions, "Le chantier concerne-t-il un logement ou un local ?")
 
     # 5. La TVA : arbre de décision du code, taux et seuils du graphe
+    if progression_fn:
+        progression_fn("tva")
     _appliquer_tva(lignes, produits_ref, age, usage, faits, lire_fn, questions)
 
     return {

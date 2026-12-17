@@ -9,6 +9,7 @@ import { elementsAFaire } from '@/lib/aFaire'
 
 const liens = [
   { to: '/', label: 'Tableau de bord' },
+  { to: '/devis', label: 'Tous les devis' },
   { to: '/pre-devis', label: 'Pré-devis' },
   { to: '/referentiel', label: 'Référentiel' },
   { to: '/alertes', label: 'Alertes' },

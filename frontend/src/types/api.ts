@@ -37,9 +37,9 @@ export type Dashboard = {
     taux_signature: number | null // en %, null si aucune réponse
   }
   en_cours: { statut: StatutDevis; nombre: number; total_ht: number }[]
-  ca_signe_par_mois: { mois: string; nombre: number; total_ht: number }[] // mois = "2026-10"
-  /** CA réellement encaissé (compta). Pas encore calculé côté SQL : à ajouter. */
-  ca_encaisse_par_mois?: { mois: string; total_ht: number }[]
+  devis_signes_par_mois: { mois: string; nombre: number; total_ht: number }[]
+  devis_en_attente_par_mois: { mois: string; nombre: number; total_ht: number }[]
+  ventes_facturees_par_mois: { mois: string; total_ht: number }[]
   a_verifier: {
     doublons_a_confirmer: number
     statuts_inconnus: number
@@ -139,6 +139,7 @@ export type LignePreDevis = {
   quantite: number
   prix_unitaire_ht: number
   total_ht: number
+  pose_ht: number | null
   source_prix: string
   prix_approximatif: boolean
   prix_a_verifier: boolean
@@ -161,11 +162,80 @@ export type PreDevis = {
   questions: string[]
 }
 
+export type PreDevisResume = {
+  id: string
+  client: string | null
+  statut: StatutPreDevis
+  cree_le: string
+  modifie_le: string
+  total_ht: number | null
+  total_ttc: number | null
+}
+
+export type LigneDevisPDF = {
+  ligne: number
+  designation: string
+  quantite: number
+  prix_unitaire_ht: number
+  total_ht: number
+}
+
+export type SourceDevisPDF = {
+  fichier: string
+  total_ht: number
+  tva: number
+  montant_tva: number
+  total_ttc: number
+  pose_ht: number | null
+  pose_a_verifier: boolean
+  attestation_tva: string
+  numero_deja_dans_suivi: boolean
+  lignes: LigneDevisPDF[]
+}
+
+export type DevisDetail = {
+  numero: string
+  numero_origine: string
+  client: string
+  date_devis: string
+  annee_supposee: boolean
+  ville: string | null
+  objet: string | null
+  montant_ht: number
+  tva: number | null
+  statut: StatutDevis
+  statut_origine: string | null
+  statut_propose: string | null
+  relance: boolean
+  doublon_possible: boolean
+  remarque: string | null
+  pdf_sources: SourceDevisPDF[]
+}
+
+export type DevisResume = Pick<
+  Dashboard['devis_recents'][number],
+  'numero' | 'client' | 'ville' | 'objet' | 'montant_ht' | 'statut' | 'date_devis'
+>
+
 export type PreDevisRequest = { note: string }
 
-// ---------- Routes à créer côté back : photo et enregistrement vocal → texte ----------
-// POST /pre-devis/lire-photo        multipart/form-data, champ « image »
-// POST /pre-devis/transcrire-audio  multipart/form-data, champ « audio »
+export type EtapePreDevis =
+  | 'tarifs'
+  | 'lecture_note'
+  | 'modele'
+  | 'referentiel'
+  | 'pose'
+  | 'tva'
+  | 'enregistrement'
+
+export type EvenementPreDevis =
+  | { type: 'etape'; etape: EtapePreDevis }
+  | { type: 'resultat'; pre_devis: PreDevis }
+  | { type: 'erreur'; message: string }
+
+// ---------- POST photo et enregistrement vocal → texte ----------
+// /pre-devis/lire-photo        multipart/form-data, champ « image »
+// /pre-devis/transcrire-audio  multipart/form-data, champ « audio »
 // Réponse des deux : le texte de la note, que Bruno relit et corrige avant de générer.
 
 export type NoteExtraite = { note: string }

@@ -28,7 +28,7 @@ class CaMois(BaseModel):
     total_ht: float
 
 
-class CaEncaisseMois(BaseModel):
+class VentesFactureesMois(BaseModel):
     mois: str
     total_ht: float
 
@@ -66,9 +66,10 @@ class DevisRecent(BaseModel):
 class Dashboard(BaseModel):
     signature: Signature
     en_cours: list[EnCours]
-    ca_signe_par_mois: list[CaMois]
-    ca_encaisse_par_mois: list[CaEncaisseMois] | None = None  # factures de vente (compta), voir limites
+    devis_signes_par_mois: list[CaMois]
+    devis_en_attente_par_mois: list[CaMois]
+    ventes_facturees_par_mois: list[VentesFactureesMois]
     a_verifier: AVerifier
     chantiers_semaine: list[Chantier]
     devis_recents: list[DevisRecent]
-    limites: list[str]  # ce que les chiffres ne disent pas (en plus du contrat, ignoré par le front)
+    limites: list[str]
