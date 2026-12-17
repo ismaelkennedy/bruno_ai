@@ -35,6 +35,6 @@ sur le PC, sans appel Anthropic. La première transcription audio télécharge
 ne sont pas facturés à l'appel ; le premier téléchargement audio nécessite Internet.
 
 Les prix restent lus dans PostgreSQL et les règles dans Neo4j. Le pré-devis
-reste à relire et valider par Bruno. La dictée directe du navigateur dépend de
-la reconnaissance vocale du navigateur ; l'enregistrement audio téléversé est
-transcrit localement par Whisper.
+reste à relire et valider par Bruno. La dictée directe enregistre depuis le
+navigateur puis envoie l'audio à l'API locale pour transcription par Whisper ;
+aucun service de reconnaissance vocale tiers n'est utilisé.
