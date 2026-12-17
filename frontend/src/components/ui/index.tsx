@@ -34,6 +34,28 @@ export function Button({
   )
 }
 
+/** Titre de page : grand titre, sous-titre, trait orange. */
+export function TitrePage({
+  titre,
+  children,
+  action,
+}: {
+  titre: ReactNode
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-3xl font-extrabold tracking-tight">{titre}</h1>
+        {children && <p className="mt-1 text-muted">{children}</p>}
+        <span aria-hidden="true" className="mt-3 block h-1 w-12 bg-brand" />
+      </div>
+      {action}
+    </div>
+  )
+}
+
 export function Card({
   id,
   titre,
@@ -50,8 +72,13 @@ export function Card({
   return (
     <section id={id} className={`rounded-md border border-line bg-white p-5 ${className}`}>
       {(titre || action) && (
-        <header className="mb-4 flex items-center justify-between gap-3">
-          {titre && <h2 className="font-bold">{titre}</h2>}
+        <header className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-3">
+          {titre && (
+            <h2 className="flex items-center gap-2 text-sm font-bold tracking-[0.08em] uppercase">
+              <span aria-hidden="true" className="size-2 shrink-0 bg-brand" />
+              {titre}
+            </h2>
+          )}
           {action}
         </header>
       )}
@@ -73,7 +100,7 @@ export type Ton = keyof typeof tons
 export function Badge({ ton = 'neutre', children }: { ton?: Ton; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center rounded-xs border px-1.5 py-0.5 text-xs font-bold whitespace-nowrap ${tons[ton]}`}
+      className={`inline-flex items-center rounded-xs border px-1.5 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap uppercase ${tons[ton]}`}
     >
       {children}
     </span>

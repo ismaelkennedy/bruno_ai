@@ -10,7 +10,11 @@ export async function api<T>(chemin: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${API_URL}${chemin}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      // Une image (FormData) part en multipart : c'est le navigateur qui écrit l'en-tête.
+      headers:
+        init?.body instanceof FormData
+          ? init.headers
+          : { 'Content-Type': 'application/json', ...init?.headers },
     })
   } catch {
     throw new ApiError('Le serveur ne répond pas. Vérifiez votre connexion.')
