@@ -124,21 +124,27 @@ def alertes_heures(lignes):
 
 
 def alertes_double(lignes):
-    # Une alerte par jour et par équipe, avec tous les chantiers concernés
-    groupes = defaultdict(list)
+    # Une alerte par jour et par personne. L'équipe « Kevin + Théo » compte pour Kevin et pour Théo.
+    # Comme dans pipeline/planning.py, l'intérim est ignoré : il peut s'agir de plusieurs personnes.
+    poses_par_personne = defaultdict(list)
     for l in lignes:
-        groupes[(l["date_pose"], l["equipe"])].append(l)
-    for (jour, equipe), poses in groupes.items():
-        chantiers = ", ".join(f"{p['client']} ({p['ville']})" for p in poses)
+        for personne in l["equipe"].split(" + "):
+            personne = personne.strip()
+            if personne and personne != "intérim":
+                poses_par_personne[(l["date_pose"], personne)].append(l)
+    for (jour, personne), poses in poses_par_personne.items():
+        if len(poses) < 2:
+            continue  # cette personne n'a qu'un chantier ce jour-là : c'est un coéquipier qui est en double
+        chantiers = ", ".join(f"{p['client']} à {p['ville']} (équipe {p['equipe']})" for p in poses)
         yield {
-            "id": f"double_affectation:{jour}:{equipe}",
+            "id": f"double_affectation:{jour}:{personne}",
             "type": "double_affectation",
             "severite": "moyenne",
-            "titre": f"{equipe} prévu sur {len(poses)} chantiers le {jour:%d/%m/%Y}",
+            "titre": f"{personne} prévu sur {len(poses)} chantiers le {jour:%d/%m/%Y}",
             "message": f"Chantiers : {chantiers}.",
             "lien": None,
             "date": jour,
-            "details": {"equipe": equipe, "date_pose": jour, "poses": poses},
+            "details": {"personne": personne, "date_pose": jour, "poses": poses},
         }
 
 
