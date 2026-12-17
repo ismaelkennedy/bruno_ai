@@ -27,5 +27,7 @@ services:
         sync: false
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-5-5
+      - key: LLM_PROVIDER
+        value: anthropic
       - key: FRONT_ORIGINS       # l'adresse Vercel du front, ex. https://bruno-ai.vercel.app
         sync: false

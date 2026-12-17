@@ -72,6 +72,26 @@ def test_brouillon_utilise_le_tarif_de_bruno_et_ne_devine_pas_la_tva():
     assert resultat["totaux"]["total_ttc"] is None
 
 
+def test_signale_les_etapes_reelles_du_calcul():
+    etapes = []
+    pre_devis(
+        "Maison ancienne, deux baies coulissantes alu 240.",
+        demander_fn=Mock(return_value=demande()),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=lambda *args, **kwargs: [],
+        progression_fn=etapes.append,
+    )
+
+    assert etapes == [
+        "tarifs",
+        "lecture_note",
+        "modele",
+        "referentiel",
+        "pose",
+        "tva",
+    ]
+
+
 def test_produit_inconnu_est_signale_et_non_ajoute_au_devis():
     resultat = pre_devis(
         "Installer un produit inexistant.",
@@ -154,9 +174,48 @@ def test_pasquier_majoration_du_graphe_et_quantite_contredite():
     # La majoration vient du graphe, avec son code de règle
     assert resultat["majorations"] == [{**MAJORATION_ACCES, "montant_ht": None}]
     assert resultat["chantier"]["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]
-    # Le désaccord sur la quantité est une question, pas un choix
-    assert any("la note indique 4, le brouillon 3" in q for q in resultat["questions"])
+    # La quantité exacte de la note est reprise lorsque le produit est unique.
+    assert resultat["lignes"][0]["quantite"] == 4
+    assert any("Quantité de fenetre ajustée à 4" in q for q in resultat["questions"])
     assert any("cintrée" in q for q in resultat["questions"])
+
+
+def test_doublons_regroupes_et_quantite_reprise_de_la_note():
+    resultat = pre_devis(
+        "Client TEST. Maison construite en 1980, logement. "
+        "Remplacer 2 fenêtres PVC de 120 x 135 cm chacune, pose comprise.",
+        demander_fn=Mock(return_value=demande(lignes=[
+            {"produit": "FEN-PVC-2V", "quantite": 2},
+            {"produit": "FEN-PVC-2V", "quantite": 2},
+        ])),
+        tarifs_fn=lambda: [tarif(**FENETRE)],
+        lire_fn=faux_graphe,
+    )
+
+    assert len(resultat["lignes"]) == 1
+    assert resultat["lignes"][0]["quantite"] == 2
+    assert resultat["lignes"][0]["total_ht"] == 990.0
+    assert any("lignes identiques ont été regroupées" in q for q in resultat["questions"])
+    assert any("Quantité de fenetre ajustée à 2" in q for q in resultat["questions"])
+    assert not any("la note indique 2, le brouillon 4" in q for q in resultat["questions"])
+
+
+def test_quantite_incoherente_reste_a_confirmer_si_plusieurs_produits_possibles():
+    resultat = pre_devis(
+        "Maison construite en 1980. Remplacer 2 fenêtres PVC.",
+        demander_fn=Mock(return_value=demande(lignes=[
+            {"produit": "FEN-PVC-2V", "quantite": 2},
+            {"produit": "FEN-PVC-1V", "quantite": 2},
+        ])),
+        tarifs_fn=lambda: [
+            tarif(**FENETRE),
+            tarif(produit="FEN-PVC-1V", designation="Fenêtre PVC 1 vantail"),
+        ],
+        lire_fn=faux_graphe,
+    )
+
+    assert [ligne["quantite"] for ligne in resultat["lignes"]] == [2, 2]
+    assert any("la note indique 2, le brouillon 4" in q for q in resultat["questions"])
 
 
 def test_age_lu_dans_la_note_complete_claude():

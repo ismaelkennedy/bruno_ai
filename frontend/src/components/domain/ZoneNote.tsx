@@ -151,7 +151,7 @@ export function ZoneNote({
     },
   ]
 
-  const occupe = chargement || traitement
+  const occupe = chargement || traitement || dictee.traitement
   const peutGenerer = note.trim() !== '' && !occupe && !dictee.ecoute
   const erreur = dictee.erreur ?? erreurFichier
 
@@ -259,10 +259,15 @@ export function ZoneNote({
           className="block max-h-80 min-h-28 w-full resize-none bg-transparent px-4 pt-3 text-sm focus-visible:outline-none"
         />
 
-        {/* Phrase en cours de dictée, en gris, dans le champ */}
+        {/* État de la dictée locale */}
         {dictee.ecoute && (
           <p aria-live="polite" className="px-4 text-sm text-subtle italic">
-            {dictee.provisoire || 'Je vous écoute…'}
+            Je vous écoute… Arrêtez l’enregistrement pour transcrire la note sur ce PC.
+          </p>
+        )}
+        {dictee.traitement && (
+          <p role="status" className="px-4 text-sm text-subtle italic">
+            Transcription locale en cours…
           </p>
         )}
 

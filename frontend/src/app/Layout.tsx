@@ -9,9 +9,11 @@ import { elementsAFaire } from '@/lib/aFaire'
 
 const liens = [
   { to: '/', label: 'Tableau de bord' },
+  { to: '/devis', label: 'Tous les devis' },
   { to: '/pre-devis', label: 'Pré-devis' },
   { to: '/referentiel', label: 'Référentiel' },
   { to: '/alertes', label: 'Alertes' },
+  { to: '/monitoring', label: 'État de l’outil' },
 ]
 
 /** Une case du cartouche (le bloc d'informations en bas d'un plan). */

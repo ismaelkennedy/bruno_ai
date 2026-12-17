@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { getAlertes } from '@/api/services'
 import { Badge, Card, Chargement, Erreur, TitrePage, type Ton } from '@/components/ui'
 import { useApi } from '@/hooks/useApi'
@@ -42,17 +42,26 @@ function Item({
   titre,
   detail,
   droite,
+  lien,
 }: {
   titre: ReactNode
   detail: ReactNode
   droite?: ReactNode
+  lien?: string
 }) {
   return (
     <li className="flex items-start justify-between gap-3 py-2">
-      <div>
-        <p className="font-bold">{titre}</p>
-        <p className="text-muted">{detail}</p>
-      </div>
+      {lien ? (
+        <Link to={lien} className="hover:text-brand">
+          <p className="font-bold">{titre}</p>
+          <p className="text-muted">{detail}</p>
+        </Link>
+      ) : (
+        <div>
+          <p className="font-bold">{titre}</p>
+          <p className="text-muted">{detail}</p>
+        </div>
+      )}
       {droite}
     </li>
   )
@@ -131,6 +140,7 @@ export function AlertesPage() {
               key={d.numero}
               titre={`${d.client} · ${euros(d.montant_ht)} HT`}
               detail={`Devis ${d.numero} · ${d.statut} · sans réponse depuis ${d.jours} jours`}
+              lien={`/devis/${encodeURIComponent(d.numero)}`}
               droite={<Badge ton="attention">à relancer</Badge>}
             />
           ))}

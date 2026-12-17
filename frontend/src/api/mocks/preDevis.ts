@@ -69,9 +69,15 @@ const R = {
   },
 } satisfies Record<string, RegleCandidate>
 
-const ligne = (l: Omit<LignePreDevis, 'total_ht' | 'source_prix'> & { source_prix?: string }) =>
+const ligne = (
+  l: Omit<LignePreDevis, 'total_ht' | 'pose_ht' | 'source_prix'> & {
+    pose_ht?: number | null
+    source_prix?: string
+  },
+) =>
   ({
     source_prix: 'tarifs_perso',
+    pose_ht: null,
     ...l,
     total_ht: Math.round(l.quantite * l.prix_unitaire_ht * 100) / 100,
   }) satisfies LignePreDevis

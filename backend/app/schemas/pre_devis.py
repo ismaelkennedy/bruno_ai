@@ -1,8 +1,5 @@
-"""Formats du pré-devis, alignés sur frontend/src/types/api.ts (PreDevis, LignePreDevis).
-
-Les champs en plus du contrat (pose, totaux, sources…) sont ignorés par le front actuel
-mais servent à Bruno : rien n'est caché.
-"""
+"""Formats du pré-devis, alignés sur frontend/src/types/api.ts (PreDevis, LignePreDevis)."""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +20,7 @@ class LignePreDevis(BaseModel):
     quantite: int
     prix_unitaire_ht: float
     total_ht: float
+    pose_ht: float | None = None
     source_prix: str
     prix_approximatif: bool
     prix_a_verifier: bool
@@ -57,6 +55,10 @@ class LigneDecidee(BaseModel):
     source_tva: str | None = None
 
 
+class EnregistrerBrouillon(BaseModel):
+    lignes: list[LigneDecidee] = Field(min_length=1)
+
+
 class Decision(BaseModel):
     decision: Literal["valider", "rejeter"]
     lignes: list[LigneDecidee] = []
@@ -67,3 +69,13 @@ class ResultatDecision(BaseModel):
 
     id: str
     statut: Statut
+
+
+class PreDevisResume(BaseModel):
+    id: str
+    client: str | None
+    statut: Statut
+    cree_le: datetime
+    modifie_le: datetime
+    total_ht: float | None
+    total_ttc: float | None
