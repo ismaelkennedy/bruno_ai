@@ -102,3 +102,25 @@ def test_faits_pour_claude():
     lignes = faits_pour_claude(extraire(NOTE_PASQUIER, AUJOURD_HUI))
     assert "Étage : 3." in lignes and "Sans ascenseur." in lignes
     assert "Ouvrage cité : fenetre (4)." in lignes
+
+
+CLIENTS_BASE = [{"id": 5, "nom": "M. Rouxel"}, {"id": 6, "nom": "M. et Mme Gaudin"},
+                {"id": 11, "nom": "Mme Pasquier"}, {"id": 12, "nom": "SCI Les Tilleuls"},
+                {"id": 4, "nom": "M. Le Goff"}, {"id": 8, "nom": "Mme Bertrand-Lemoine"}]
+
+
+def test_client_reconnu_sur_les_4_notes():
+    from backend.app.agent.extraction import client
+    attendus = [(NOTE_GAUDIN, "M. et Mme Gaudin"), (NOTE_PASQUIER, "Mme Pasquier"),
+                (NOTE_TILLEULS, "SCI Les Tilleuls"), (NOTE_ROUXEL, "M. Rouxel")]
+    for note, nom in attendus:
+        trouve = client(note, CLIENTS_BASE)
+        assert (trouve["nom"], trouve["connu"]) == (nom, True), nom
+
+
+def test_nouveau_client_propose_sans_l_inventer():
+    from backend.app.agent.extraction import client
+    assert client("[DONNÉES FICTIVES]\nvisite Durand 14/10\n2 fen pvc", CLIENTS_BASE)["nom"] == "Durand"
+    assert client("2 fenêtres pvc, maison 1990", CLIENTS_BASE)["nom"] is None
+    # Un nom composé n'est reconnu que si tous ses mots y sont
+    assert client("Mme Bertrand, 2 fenêtres", CLIENTS_BASE)["connu"] is False

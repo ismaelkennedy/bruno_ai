@@ -11,6 +11,11 @@ from backend.app.agent.pre_devis import pre_devis
 def sans_forfait_en_base(monkeypatch):
     """Les tests ne lisent pas la base : pas de forfait, sauf si un test en donne un."""
     monkeypatch.setattr(module_pre_devis, "lire_forfait_pose", lambda: None)
+    monkeypatch.setattr(module_pre_devis, "lire_clients", lambda: CLIENTS)
+
+
+CLIENTS = [{"id": 6, "nom": "M. et Mme Gaudin"}, {"id": 11, "nom": "Mme Pasquier"},
+           {"id": 12, "nom": "SCI Les Tilleuls"}]
 
 
 def tarif(**overrides):
@@ -303,3 +308,14 @@ def test_forfait_de_bruno_compare_a_la_pose_estimee():
     assert resultat["pose_vs_forfait"]["heures_payees_par_forfait"] == 14.2
     assert resultat["pose_vs_forfait"]["ecart_ht"] == -450.0
     assert any("450 € au-dessus de l'estimation" in q for q in resultat["questions"])
+
+
+def test_client_reconnu_dans_la_base():
+    resultat = pre_devis(
+        "Mme Gaudin, maison de 1978. 3 VR élec.",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+    assert resultat["client"] == {"id": 6, "nom": "M. et Mme Gaudin", "connu": True, "candidats": []}
+    assert not any("Nouveau client" in q or "quel client" in q.casefold() for q in resultat["questions"])
