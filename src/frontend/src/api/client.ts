@@ -1,7 +1,8 @@
 // Client HTTP unique : tous les appels à l'API passent par ici.
 
 export const USE_MOCKS = import.meta.env.VITE_USE_MOCKS !== 'false' // mocks par défaut
-const API_URL = import.meta.env.VITE_API_URL ?? ''
+// Sans « / » final : « https://api.exemple.com/ » + « /dashboard » donnerait « //dashboard » (404)
+const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
 
 export class ApiError extends Error {}
 
