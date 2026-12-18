@@ -27,6 +27,8 @@ dist-ssr
 .env
 .env.*
 !.env.example
+# Réglages publics du site en ligne (adresse de l'API, sans secret)
+!.env.production
 
 # Le .gitignore racine (modèle Python) ignore tout dossier lib/ : on garde celui du front
 !src/lib/
