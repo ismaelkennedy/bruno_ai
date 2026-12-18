@@ -11,7 +11,8 @@ Projet réalisé pendant le hackathon HETIC MD5 par Melissa, Rim, Kennedy et Ely
 
 ## Tester l'outil
 
-[Ouvrir le Copilote de Bruno](https://brunoai-five.vercel.app/)
+- [Ouvrir le Copilote de Bruno](https://brunoai-five.vercel.app/)
+- [Voir la vidéo de démonstration](https://drive.google.com/file/d/18VibCQXjXn0_RVLvASxuRNSN-oKly1lg/view?usp=sharing)
 
 ## Architecture
 
