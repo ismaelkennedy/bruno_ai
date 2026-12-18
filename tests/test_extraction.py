@@ -138,7 +138,7 @@ def test_nouveau_client_propose_sans_l_inventer():
 
 
 def test_quantite_sure_seulement_si_citee_une_fois():
-    lues = quantites("4 fenêtres pvc, puis sur les quatre fenêtres, non pardon trois fenêtres. 3 VR")
+    lues = quantites("4 fenêtres pvc, puis quatre fenêtres, non pardon trois fenêtres. 3 VR")
     assert lues["fenetre"]["sure"] is False and lues["fenetre"]["nombres"] == [4, 4, 3]
     assert lues["volet_roulant"]["sure"] is True and lues["volet_roulant"]["quantite"] == 3
 
@@ -183,3 +183,19 @@ def test_client_mal_dicte_au_milieu_de_la_phrase():
     assert client("Alors, visite chez M. Durand.", clients)["nom"] == "Durand"  # « Alors » n'est pas un nom
     # Un mot commun avec un client (« Résidence ») ne suffit pas à le proposer
     assert client("Résidence secondaire de M. Martin.", clients)["candidats"] == []
+
+
+def test_fenetres_qui_situent_les_volets_ne_sont_pas_a_changer():
+    lues = quantites("4 fenêtres PVC, volets roulants sur les quatre fenêtres, non pardon sur trois fenêtres")
+    assert lues["fenetre"]["nombres"] == [4] and lues["fenetre"]["sure"] is True
+    assert "fenetre" not in quantites("2 volets roulants électriques sur les fenêtres du salon")
+
+
+def test_annee_de_livraison_lue():
+    from backend.app.agent.extraction import extraire
+    assert extraire("M. Rouxel, maison neuve livrée en 2025.")["annee_construction"] == 2025
+
+
+def test_nouveau_client_sur_plusieurs_mots():
+    from backend.app.agent.extraction import client
+    assert client("Boulangerie Le Fournil, local commercial.", CLIENTS_BASE)["nom"] == "Boulangerie Le Fournil"

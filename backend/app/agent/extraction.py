@@ -36,7 +36,7 @@ NOMBRE = r"(\d{1,3}|" + "|".join(NOMBRES) + r")"
 
 # ---------- Les autres informations ----------
 ANNEE = re.compile(
-    r"(?:maison|appart\w*|immeuble|b[aâ]timent|logement|construit\w*|pavillon)\D{0,15}?"
+    r"(?:maison|appart\w*|immeuble|b[aâ]timent|logement|construit\w*|pavillon|livr[ée]\w*|achev[ée]\w*)\D{0,15}?"
     r"(?<![\d/-])(1[89]\d{2}|20\d{2})(?![\d/])", re.IGNORECASE)
 ETAGE = re.compile(r"\b(\d{1,2})\s*(?:e|è|ème|eme|er|ère)\s+[ée]tage\b", re.IGNORECASE)
 SANS_ASCENSEUR = re.compile(r"sans\s+ascenseur", re.IGNORECASE)
@@ -119,6 +119,8 @@ def quantites(note):
     """
     repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
     texte = note[:repetition.start()] if repetition else note
+    # « volets sur les 3 fenêtres » : les fenêtres disent où vont les volets, elles ne sont pas à changer
+    texte = _SUR_LES_FENETRES.sub(lambda m: " " * len(m.group(0)), texte)
     resultat = {}
     for type_ouvrage, motif in OUVRAGES.items():
         avec_nombre = re.compile(rf"\b{NOMBRE}\s+(?:x\s*)?(?:{motif})", re.IGNORECASE)
@@ -141,6 +143,10 @@ def quantites(note):
             ligne["quantite"] = None
         ligne["sure"] = len(ligne["nombres"]) == 1 and not ligne.pop("sans_nombre", False)
     return resultat
+
+
+_SUR_LES_FENETRES = re.compile(
+    rf"\bsur\s+(?:les\s+|des\s+|ses\s+|ces\s+)?(?:{NOMBRE}\s+)?(?:autres\s+)?fen[eê]tres?\b", re.IGNORECASE)
 
 
 # Une note se découpe en morceaux de phrase : un matériau ne qualifie que l'ouvrage de son morceau
@@ -328,9 +334,9 @@ def client(note, clients):
     # Nouveau client : le premier mot à majuscule de la première ligne utile
     for ligne in note.splitlines():
         if ligne.strip() and not ligne.lstrip().startswith("["):
-            for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", ligne):
-                if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
-                    return {"id": None, "nom": mot, "connu": False, "candidats": []}
+            for nom in re.findall(r"\b[A-ZÀ-Ý][\w'-]+(?:\s+[A-ZÀ-Ý][\w'-]+)*", ligne):
+                if _mots(nom) and _mots(nom)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
+                    return {"id": None, "nom": nom, "connu": False, "candidats": []}
             break
     return {"id": None, "nom": None, "connu": False, "candidats": []}
 
