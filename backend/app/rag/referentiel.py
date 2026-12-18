@@ -3,20 +3,18 @@
 1. Le référentiel est lu dans le graphe : règles, produits, accords fournisseurs.
    Chaque élément devient un court document avec son code (RGE-BAIE-02, KL-BAIE-ALU-02…).
 2. Le modèle répond uniquement à partir de ces documents et donne les codes qu'il a utilisés.
-   Comme pour le pré-devis, LLM_PROVIDER choisit le modèle : Ollama en local par défaut
-   (rien ne sort de la machine), Anthropic seulement si LLM_PROVIDER=anthropic.
+   Même modèle que le pré-devis (voir rag.fournisseur) : Ollama en local (rien ne sort
+   de la machine), Groq gratuit en ligne, Anthropic seulement si LLM_PROVIDER=anthropic.
 3. Les sources sont construites par le code à partir des documents du graphe :
    un code inconnu est écarté, un extrait ne peut pas être inventé.
 
 Le référentiel est petit (une trentaine d'éléments) : il est envoyé en entier.
 S'il grossit, il faudra d'abord sélectionner les documents proches de la question.
 """
-import os
 
 import anthropic
-from dotenv import load_dotenv
 
-from backend.app.rag.rag import ROOT, _demander_json_ollama, _environment, lire
+from backend.app.rag.rag import _demander_json_ollama, _environment, fournisseur, lire
 
 _OUTIL = "repondre_avec_le_referentiel"
 
@@ -80,8 +78,10 @@ _SYSTEME = (
     "Tu réponds aux questions d'un menuisier sur son référentiel (TVA, règles, produits, "
     "temps de pose, accords fournisseurs). Tu utilises uniquement les documents fournis "
     "et tu donnes les codes des documents utilisés. Si les documents ne permettent pas "
-    "de répondre, dis-le clairement et ne donne aucun chiffre. Réponds en français, "
-    "en 2 à 4 phrases."
+    "de répondre, dis-le clairement et ne donne aucun chiffre. N'invente aucune "
+    "caractéristique du chantier ou du produit absente de la question : quand une règle "
+    "a des conditions (Uw, âge du logement, usage…), présente-les comme des conditions "
+    "à vérifier. Réponds en français, en 2 à 4 phrases."
 )
 
 
@@ -99,19 +99,16 @@ def _schema(docs):
 
 def demander_modele(question, docs):
     """Le modèle configuré répond avec les seuls documents fournis et renvoie les codes utilisés."""
-    load_dotenv(ROOT / ".env")
-    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    choix = fournisseur()
     texte_docs = "\n".join(f"[{code}] {texte}" for code, texte in docs.items())
     message = f"Documents du référentiel :\n{texte_docs}\n\nQuestion : {question}"
 
-    if fournisseur == "ollama":
+    if choix in ("ollama", "groq"):
         return _demander_json_ollama(
             [{"role": "system", "content": _SYSTEME + " Réponds uniquement par l'objet JSON demandé."},
              {"role": "user", "content": message}],
             _schema(docs),
         )
-    if fournisseur != "anthropic":
-        raise RuntimeError("LLM_PROVIDER doit être « ollama » ou « anthropic ».")
 
     client = anthropic.Anthropic(api_key=_environment("ANTHROPIC_API_KEY"))
     reponse = client.messages.create(
