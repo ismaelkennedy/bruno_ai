@@ -22,7 +22,7 @@
 | **Melissa** (moi) | — | **API FastAPI** (back) et toute la logique du pré-devis |
 | Rim | RIM1967 | Données et SQL : pipeline de nettoyage, `schema.sql`, `dashboard.sql`, `alertes.sql` |
 | Kennedy | ismaelkennedy | Front React/Vite (Vercel), propriétaire du dépôt |
-| Elyas | lsayah | Graphe Neo4j (`load_graphe.py`) et RAG ou agent pré-devis (`backend/app/rag/rag.py`, première version de `pre_devis.py`) |
+| Elyas | lsayah | Graphe Neo4j (`load_graphe.py`) et RAG ou agent pré-devis (`src/backend/app/rag/rag.py`, première version de `pre_devis.py`) |
 
 ---
 
@@ -63,14 +63,14 @@ Notes du commercial ─┐
                      ▼
             ┌─────────────────────┐      ┌───────────────────────────┐
 Front React │  API FastAPI        │─────▶│ PostgreSQL (Supabase)     │ données de Bruno
-(Vercel) ──▶│  backend/app/main.py│      │ + tables pre_devis        │ + pré-devis enregistrés
+(Vercel) ──▶│  src/backend/app/main.py│      │ + tables pre_devis        │ + pré-devis enregistrés
             │                     │─────▶│ Neo4j Aura (graphe)       │ règles TVA, majorations,
             │                     │      │                           │ produits, temps de pose
             │                     │─────▶│ Claude (Anthropic)        │ choix des produits,
             └─────────────────────┘      └───────────────────────────┘ questions au référentiel
 ```
 
-### Les routes de l'API (toutes au format de `frontend/src/types/api.ts`)
+### Les routes de l'API (toutes au format de `src/frontend/src/types/api.ts`)
 
 | Route | Rôle |
 |---|---|
@@ -84,15 +84,15 @@ Front React │  API FastAPI        │─────▶│ PostgreSQL (Supabas
 
 ### Les fichiers principaux
 
-- **API :** `backend/app/main.py`, `db.py` (connexions, lecture seule pour `lire`, transaction pour `ecrire`, `migrer()` au démarrage), `routes/` et `schemas/`.
-- **SQL :** `backend/sql/api.sql` (devis récents, CA facturé) et `backend/sql/pre_devis.sql` (tables du pré-devis, créées automatiquement au démarrage). Les fichiers de Rim ne sont pas touchés.
-- **Pré-devis :** `backend/app/agent/`
+- **API :** `src/backend/app/main.py`, `db.py` (connexions, lecture seule pour `lire`, transaction pour `ecrire`, `migrer()` au démarrage), `routes/` et `schemas/`.
+- **SQL :** `src/backend/sql/api.sql` (devis récents, CA facturé) et `src/backend/sql/pre_devis.sql` (tables du pré-devis, créées automatiquement au démarrage). Les fichiers de Rim ne sont pas touchés.
+- **Pré-devis :** `src/backend/app/agent/`
   - `extraction.py` : regex sur la note (âge, étage, ascenseur, quantités, usage, dimensions, RAL, budget, doutes « ?? »), et **reconnaissance du client** parmi ceux de la base ;
   - `pre_devis.py` : l'enchaînement complet ;
   - `tva.py` : l'arbre de décision de la TVA ;
   - `chiffrage.py` : pose, majorations en euros, TVA en euros, totaux, comparaison avec le forfait.
-- **RAG :** `backend/app/rag/rag.py` (Elyas, complété) et `backend/app/rag/referentiel.py` (questions au référentiel).
-- **Pipeline :** `pipeline/correspondances.py` génère `correspondances.csv` (rapprochement des noms). Les décisions manuelles sont dans `data/relations/decisions_noms.csv`.
+- **RAG :** `src/backend/app/rag/rag.py` (Elyas, complété) et `src/backend/app/rag/referentiel.py` (questions au référentiel).
+- **Pipeline :** `src/pipeline/correspondances.py` génère `correspondances.csv` (rapprochement des noms). Les décisions manuelles sont dans `data/relations/decisions_noms.csv`.
 - **Déploiement :** `render.yaml`.
 - **Tests :** `tests/`. **115 tests passent, 1 est ignoré.**
 
@@ -143,8 +143,11 @@ Front React │  API FastAPI        │─────▶│ PostgreSQL (Supabas
 # Dépendances (uv est le gestionnaire du projet ; s'il manque : brew install uv)
 uv sync
 
-# Tous les tests (gratuit, sans base ni Claude)
-uv run --with-requirements pipeline/requirements.txt python -m pytest --ignore=tests/neo4j_test.py
+# Tous les tests (gratuit, sans base ni modèle d'IA)
+uv run --with-requirements src/pipeline/requirements.txt python -m pytest
+
+# Vérifier la connexion au graphe Neo4j (à la main)
+uv run python tests/verifier_neo4j.py
 
 # L'API (http://localhost:8000/docs pour essayer les routes)
 uv run uvicorn backend.app.main:app --reload
@@ -152,11 +155,11 @@ uv run uvicorn backend.app.main:app --reload
 # L'extraction par regex seule (gratuit)
 uv run python -m backend.app.agent.extraction data/05-Notes-de-chantier/*.txt
 
-# Essai réel du pré-devis (PAYANT : un appel à Claude par note)
+# Essai réel du pré-devis (un appel au modèle par note : Ollama en local, sinon Groq)
 uv run python -m backend.app.agent.pre_devis data/05-Notes-de-chantier/note_01.txt
 ```
 
-**Variables de `.env`** (noms seulement, le modèle est dans `.env.example`) : `DATABASE_URL`, `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `NEO4J_ACCES` (https), `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (`claude-sonnet-5-5`), `FRONT_ORIGINS`.
+**Variables de `.env`** (noms seulement, le modèle est dans `.env.example`) : `DATABASE_URL`, `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `NEO4J_ACCES` (https), `LLM_PROVIDER` (auto), `OLLAMA_MODEL` (`qwen2.5vl:7b`), `GROQ_API_KEY`, `FRONT_ORIGINS`.
 
 Le dossier `data/` n'est pas dans Git : il faut copier les fichiers bruts et les notes de chantier sur l'autre PC.
 
@@ -168,7 +171,7 @@ Le dossier `data/` n'est pas dans Git : il faut copier les fichiers bruts et les
 |---|---|---|---|
 | 1 | **Clé Claude dans `.env` et essai réel** | Melissa | La clé vient de console.anthropic.com → API Keys. Une clé existante ne se réaffiche pas : la recopier depuis l'autre PC ou en créer une nouvelle. C'est le **seul maillon jamais testé en vrai**. |
 | 2 | **Merger la PR `fix/contrat-api` → `dev`** | Équipe | Mettre à jour la description d'abord (section 9) |
-| 3 | **Brancher le front** | Kennedy et Melissa | `frontend/.env.local` : `VITE_USE_MOCKS=false` et `VITE_API_URL=http://localhost:8000`. Node doit être installé (`brew install node`). Tester : note → pré-devis → validation dans l'appli. |
+| 3 | **Brancher le front** | Kennedy et Melissa | `src/frontend/.env.local` : `VITE_USE_MOCKS=false` et `VITE_API_URL=http://localhost:8000`. Node doit être installé (`brew install node`). Tester : note → pré-devis → validation dans l'appli. |
 | 4 | **Déployer l'API sur Render** | Melissa | render.com → New → Blueprint → dépôt `bruno_ai`. Saisir les secrets dans Render : `DATABASE_URL` Supabase, Neo4j, clé Claude, `FRONT_ORIGINS` = l'adresse Vercel. Vérifier `/sante`. La version gratuite s'endort : ouvrir `/sante` avant la démo. |
 | 5 | **Front en ligne (Vercel)** | Kennedy | `VITE_API_URL` = l'adresse Render |
 | 6 | **README** | Équipe | Architecture, comment lancer, **limites** (section 10) |
@@ -178,7 +181,7 @@ Le dossier `data/` n'est pas dans Git : il faut copier les fichiers bruts et les
 ### Messages à envoyer
 - **Kennedy :** toutes les routes du front existent. Il peut mettre `VITE_USE_MOCKS=false`. Le pré-devis renvoie aussi `totaux`, `pose_ht`, `pose_vs_forfait`, `majorations`, `client_detail`, et `avertissements` à la validation, à afficher s'il le veut. L'usage « mixte » n'existe pas dans ses types : le pré-devis envoie quand même logement, local ou inconnu.
 - **Elyas :** j'ai complété `pre_devis.py` (regex, comparaison, pose, TVA, client, questions regroupées) et `rag.py` (accès HTTPS en option, `truststore`, lecture des clients et du forfait), et créé `rag/referentiel.py`. J'ai adapté un de ses tests : la TVA n'est plus toujours vide, mais reste vide si la règle manque dans le graphe.
-- **Rim :** les tables du pré-devis sont dans `backend/sql/pre_devis.sql`, son `schema.sql` n'est pas touché. Le CA mensuel est calculé sur le journal des ventes, parce que la banque est inexploitable (7 virements clients propres sur 18). Il y a le script `pipeline/correspondances.py`. Il faut confirmer « FENÊTRALU SAS → FenêtrAlu » dans `decisions_noms.csv`.
+- **Rim :** les tables du pré-devis sont dans `src/backend/sql/pre_devis.sql`, son `schema.sql` n'est pas touché. Le CA mensuel est calculé sur le journal des ventes, parce que la banque est inexploitable (7 virements clients propres sur 18). Il y a le script `src/pipeline/correspondances.py`. Il faut confirmer « FENÊTRALU SAS → FenêtrAlu » dans `decisions_noms.csv`.
 
 ---
 

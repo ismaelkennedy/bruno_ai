@@ -1,3 +1,6 @@
+"""Assemblage du pré-devis : regex + modèle, questions pour Bruno, pose, TVA et totaux.
+
+Le modèle, le graphe et la base sont remplacés par des faux : les tests sont rapides et gratuits."""
 from decimal import Decimal
 from unittest.mock import Mock
 
@@ -178,7 +181,7 @@ def test_quantite_invalide_refusee():
         )
 
 
-# ---------- Regex + Claude : les désaccords deviennent des questions ----------
+# ---------- Regex + modèle : les désaccords deviennent des questions ----------
 
 FENETRE = {"produit": "FEN-PVC-2V", "designation": "Fenêtre PVC 2 vantaux",
            "ref_referentiel": "PVC-FEN-CONF-04"}
@@ -261,7 +264,7 @@ def test_quantite_incoherente_reste_a_confirmer_si_plusieurs_produits_possibles(
     assert any("la note indique 2, le brouillon 4" in q for q in resultat["questions"])
 
 
-def test_age_lu_dans_la_note_complete_claude():
+def test_age_lu_dans_la_note_complete_le_modele():
     resultat = pre_devis(
         "Maison de 1978. Une baie coulissante alu 240.",
         demander_fn=Mock(return_value=demande(

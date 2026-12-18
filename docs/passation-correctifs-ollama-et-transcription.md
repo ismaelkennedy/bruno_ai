@@ -11,21 +11,21 @@ Le modèle local configuré au moment des essais est `qwen3-vl:4b`. Le fournisse
 ### Transcription audio
 
 - Ajout de `av<19` dans `pyproject.toml` et mise à jour de `uv.lock`. Cela contourne l’incompatibilité observée entre `faster-whisper` et les versions récentes de PyAV lors du décodage audio.
-- Ajout de `backend/app/rag/transcription_prompt.txt`, avec du vocabulaire courant de chantier/menuiserie, sans inventer de références de produits ou de caractéristiques.
-- `backend/app/rag/transcription.py` charge ce vocabulaire et le transmet à Whisper comme `initial_prompt`.
+- Ajout de `src/backend/app/rag/transcription_prompt.txt`, avec du vocabulaire courant de chantier/menuiserie, sans inventer de références de produits ou de caractéristiques.
+- `src/backend/app/rag/transcription.py` charge ce vocabulaire et le transmet à Whisper comme `initial_prompt`.
 - Une absence de parole doit rester une erreur explicite et contrôlée, pas une transcription vide présentée comme une réussite.
 
 ### Extraction et génération du pré-devis
 
-- `backend/app/agent/extraction.py` ignore le récapitulatif qui suit « je répète », afin de ne pas recompter les quantités. Test ajouté : 4 fenêtres et 3 volets restent 4 et 3 malgré la répétition corrective.
-- `backend/app/agent/pre_devis.py` envoie au modèle la note originale, au lieu de lui ajouter une reformulation des faits extraits.
+- `src/backend/app/agent/extraction.py` ignore le récapitulatif qui suit « je répète », afin de ne pas recompter les quantités. Test ajouté : 4 fenêtres et 3 volets restent 4 et 3 malgré la répétition corrective.
+- `src/backend/app/agent/pre_devis.py` envoie au modèle la note originale, au lieu de lui ajouter une reformulation des faits extraits.
 - Les produits dont le type n’est pas mentionné dans la note sont écartés du brouillon et signalés dans les questions de confirmation.
 - Si aucun âge de bâtiment n’est lu dans la note, l’âge renvoyé par le modèle n’est pas considéré comme fiable : il reste inconnu et doit être demandé.
 - Si l’extraction déterministe identifie un usage (par exemple « appartement » → `logement`) différent de celui donné par le modèle, le brouillon retient l’usage lu dans la note et demande une confirmation avant validation.
 
 ### Réponse structurée Ollama
 
-- `backend/app/rag/rag.py` demande à Ollama de désactiver son mode réflexion (`think: false`), utilise `num_ctx: 8192`, et demande explicitement une réponse JSON conforme au schéma.
+- `src/backend/app/rag/rag.py` demande à Ollama de désactiver son mode réflexion (`think: false`), utilise `num_ctx: 8192`, et demande explicitement une réponse JSON conforme au schéma.
 - Si la réponse n’est pas un objet JSON exploitable, le backend fait une seule relance avec une instruction JSON renforcée. Si cette relance échoue, il affiche une erreur claire plutôt que de fabriquer un devis.
 - Le prompt rappelle de ne pas additionner des quantités qui semblent répétées pour corriger, de renvoyer `null` si l’âge n’est pas précisé, et de ne pas inventer prix ni TVA.
 
@@ -40,7 +40,7 @@ Le modèle local configuré au moment des essais est `qwen3-vl:4b`. Le fournisse
 
 - Branche courante : `feature/tests-et-finitions`, au même commit que `dev` (`6291eac`). Elle n’a pas encore de branche distante associée.
 - Aucun commit ni push n’a été effectué pour ces modifications.
-- Fichiers modifiés pour ce travail : `backend/app/agent/extraction.py`, `backend/app/agent/pre_devis.py`, `backend/app/rag/rag.py`, `backend/app/rag/transcription.py`, `pyproject.toml`, `uv.lock`, `tests/test_extraction.py`, `tests/test_modeles_locaux.py`, `tests/test_pre_devis.py`, et le nouveau `backend/app/rag/transcription_prompt.txt`.
+- Fichiers modifiés pour ce travail : `src/backend/app/agent/extraction.py`, `src/backend/app/agent/pre_devis.py`, `src/backend/app/rag/rag.py`, `src/backend/app/rag/transcription.py`, `pyproject.toml`, `uv.lock`, `tests/test_extraction.py`, `tests/test_modeles_locaux.py`, `tests/test_pre_devis.py`, et le nouveau `src/backend/app/rag/transcription_prompt.txt`.
 - Ne pas faire `git add .` : plusieurs fichiers non suivis sont présents dans `docs/` ainsi que `tests/neo4j_test.py`. Ils ne font pas partie de cette modification. Ce document de passation peut être ajouté séparément si souhaité.
 
 ## Prompt pour la prochaine conversation

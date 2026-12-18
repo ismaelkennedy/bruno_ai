@@ -1,4 +1,4 @@
-"""Routes du pré-devis et du référentiel, sans base, sans graphe et sans Claude (faux branchés)."""
+"""Routes du pré-devis et du référentiel, sans base, sans graphe et sans modèle d'IA (faux branchés)."""
 import json
 from copy import deepcopy
 from datetime import datetime
@@ -249,7 +249,7 @@ def test_audio_transcrit_meme_sans_base(client, monkeypatch):
 
 def test_post_pre_devis_cle_claude_absente_message_clair(client, monkeypatch):
     def sans_cle(note):
-        raise RuntimeError("ANTHROPIC_API_KEY is missing from the project .env file")
+        raise RuntimeError("ANTHROPIC_API_KEY manque dans le fichier .env du projet")
     monkeypatch.setattr(routes, "calculer_pre_devis", sans_cle)
     reponse = client.post("/pre-devis", json={"note": "3 VR"})
     assert reponse.status_code == 503 and "ANTHROPIC_API_KEY" in reponse.json()["detail"]

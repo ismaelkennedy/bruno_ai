@@ -1,3 +1,6 @@
+"""Choix du modèle (Ollama, Groq, Anthropic), relais vers Groq, modèles de secours, photo et dictée.
+
+Aucun vrai appel réseau : Ollama, Groq et Whisper sont remplacés par des faux."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
