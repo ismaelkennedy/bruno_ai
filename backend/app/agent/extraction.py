@@ -15,6 +15,7 @@ import re
 import sys
 import unicodedata
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 
 # ---------- Lexique : les façons dont Bruno écrit chaque type d'ouvrage ----------
@@ -63,6 +64,21 @@ def _extrait(texte, debut, fin, marge=20):
 def _nombre(mot):
     mot = mot.lower()
     return int(mot) if mot.isdigit() else NOMBRES[mot]
+
+
+_REPETITION = re.compile(r"\bje\s+r[eé]p[eè]te\b\s*:?", re.IGNORECASE)
+
+
+def recapitulatif(note):
+    """Les quantités du récapitulatif final (« je répète : 3 fenêtres PVC, 1 porte-fenêtre »).
+
+    C'est le dernier mot du commercial, après ses corrections : une quantité qu'il y donne
+    une seule fois pour un type d'ouvrage fait foi. Pas de récapitulatif -> {}.
+    """
+    repetition = _REPETITION.search(note)
+    if not repetition:
+        return {}
+    return quantites(note[repetition.end():])
 
 
 def quantites(note):
@@ -193,6 +209,7 @@ def extraire(note, aujourd_hui=None):
         faits["doutes_dans_la_note"] = doutes
 
     faits["ouvrages"] = quantites(note)
+    faits["recapitulatif"] = recapitulatif(note)
     faits["materiaux_par_ouvrage"] = materiaux_par_ouvrage(note)
     faits["contraintes"] = contraintes(faits)
     faits["extraits"] = extraits
@@ -233,10 +250,19 @@ def faits_pour_claude(faits):
 
 
 # Mots d'un nom de client qui ne l'identifient pas : civilités, formes juridiques, articles
-_MOTS_VIDES = {"m", "mme", "mr", "mlle", "et", "sci", "sarl", "sas", "eurl", "copro",
+_MOTS_VIDES = {"m", "mme", "mr", "mlle", "madame", "monsieur", "mademoiselle", "et", "sci", "sarl", "sas", "eurl", "copro",
                "mairie", "de", "du", "des", "la", "le", "les", "l", "d"}
 # Premiers mots d'une note qui ne sont pas un nom
 _PAS_UN_NOM = {"visite", "rdv", "chantier", "client", "cliente", "appel", "note", "devis"}
+
+
+def _nom_proche(mot, nom_client):
+    """« Paspier » est proche de « Mme Pasquier » : une ou deux lettres changent."""
+    cible = "".join(_mots(mot))
+    return len(cible) >= 4 and any(
+        SequenceMatcher(None, cible, m).ratio() >= 0.8
+        for m in _mots(nom_client) if m not in _MOTS_VIDES and len(m) >= 4
+    )
 
 
 def _mots(texte):
@@ -268,7 +294,9 @@ def client(note, clients):
         if ligne.strip() and not ligne.lstrip().startswith("["):
             for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", ligne):
                 if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
-                    return {"id": None, "nom": mot, "connu": False, "candidats": []}
+                    # Nom mal écrit (dictée, faute de frappe) : on propose le client proche, à confirmer
+                    proches = [c["nom"] for c in clients if _nom_proche(mot, c["nom"])]
+                    return {"id": None, "nom": mot, "connu": False, "candidats": proches}
             break
     return {"id": None, "nom": None, "connu": False, "candidats": []}
 

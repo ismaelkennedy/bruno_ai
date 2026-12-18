@@ -499,3 +499,34 @@ def test_materiau_non_precise_ne_bloque_pas():
         lire_fn=graphe_tva,
     )
     assert [l["ref"] for l in resultat["lignes"]] == ["FEN-ALU-1V"]
+
+
+def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
+    # Transcription réelle de Whisper : correction « 4… 3 fenêtres » puis récapitulatif
+    note = ("Visite chez Mme Pasquier, appartement 3ème étage sans ascenseur, immeuble 1975. "
+            "Changer 4 fenêtres PVC, 2 vantaux, 3 fenêtres, seulement la salle de bain, on la garde. "
+            "Il y a aussi porte-fenêtres PVC pour le balcon, volet roulant électrique sur 3 fenêtres. "
+            "Fini en mars de préférence, je répète 3 fenêtres PVC, 1 porte-fenêtre, 3 volets roulants.")
+    porte_fenetre = {"produit": "PF-PVC", "designation": "Porte-fenêtre PVC",
+                     "prix_vente_ht": Decimal("890.00"), "ref_referentiel": "PVC-PORTE-FEN-05"}
+    # Le modèle a lu les produits deux fois (note + récapitulatif), et redemande l'âge
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None,
+            questions=["Quelle est l'année de construction de l'immeuble ?", "Quel est l'usage de l'immeuble ?",
+                       "Quelle est la quantité de fenêtres PVC à changer ?"],
+            lignes=[{"produit": "FEN-PVC-2V", "quantite": 4}, {"produit": "PF-PVC", "quantite": 1},
+                    {"produit": "VR-ELEC", "quantite": 3}, {"produit": "FEN-PVC-2V", "quantite": 3},
+                    {"produit": "PF-PVC", "quantite": 1}, {"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**porte_fenetre), tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 3, "PF-PVC": 1, "VR-ELEC": 3}  # pas 7, 2 et 6
+    assert any("d'après le récapitulatif" in q and "en comptait 7" in q for q in resultat["questions"])
+    assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
+    assert not any("a répété le produit" in q for q in resultat["questions"])
+    assert not any("année de construction" in q or "usage de l'immeuble" in q for q in resultat["questions"])
+    assert not any("quantité de fenêtres PVC" in q for q in resultat["questions"])
+    assert resultat["age_batiment_annees"] >= 51

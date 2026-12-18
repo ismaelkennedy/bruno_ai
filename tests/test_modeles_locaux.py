@@ -197,3 +197,10 @@ def test_reponse_coupee_message_clair_et_longueur_limitee(monkeypatch):
     with pytest.raises(RuntimeError, match="a été coupée"):
         rag._appeler_ollama([{"role": "user", "content": "note"}])
     assert envoye["options"]["num_predict"] == 2048
+
+
+def test_noms_des_clients_donnes_a_whisper_a_la_fin_du_contexte():
+    texte = transcription.contexte(["Mme Pasquier", "M. Hamon"])
+    assert texte.startswith(transcription.CONTEXTE_TRANSCRIPTION)
+    assert texte.endswith("Clients : Mme Pasquier, M. Hamon.")
+    assert transcription.contexte([]) == transcription.CONTEXTE_TRANSCRIPTION
