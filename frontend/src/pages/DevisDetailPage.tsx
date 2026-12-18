@@ -102,7 +102,7 @@ function FicheDevis({ numero }: { numero: string }) {
         <div className="mx-auto max-w-3xl border border-line bg-white p-6 shadow-sm sm:p-8">
           <div className="flex flex-wrap justify-between gap-4 border-b border-line pb-4">
             <div>
-              <p className="font-mono text-xs tracking-[0.15em] text-muted uppercase">
+              <p className="text-xs text-muted">
                 Ateliers Michel
               </p>
               <h2 className="mt-2 text-xl font-extrabold">Devis {devis.numero}</h2>

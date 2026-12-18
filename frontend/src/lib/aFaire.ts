@@ -83,7 +83,7 @@ export function elementsAFaire(
       nombre: aVerifier.devis_a_verifier,
       libelle: `${pluriel(aVerifier.devis_a_verifier, 'devis', 'devis')} de l’historique à vérifier`,
       urgence: 'moyenne',
-      lien: '/',
+      lien: '/chiffres',
     })
   }
 
