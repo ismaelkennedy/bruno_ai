@@ -209,16 +209,9 @@ Cette commande affiche le résultat sans l'enregistrer. Le dossier `data/` n'est
 
 ## Les tests
 
-| Fichier, dans `tests/` | Tests | Ce qu'il vérifie |
-|---|---|---|
-| `test_extraction.py` | 20 | La lecture des notes par les regex |
-| `test_pre_devis.py` | 29 | La comparaison entre la note et le modèle, les questions, les totaux |
-| `test_chiffrage.py` | 9 | La pose, les majorations, le forfait |
-| `test_tva.py` | 8 | Le choix des taux |
-| `test_modeles_locaux.py` | 28 | Le choix du modèle, les relais et les messages d'erreur |
-| `test_routes_pre_devis.py` | 22 | Les routes du pré-devis et du référentiel |
-
-Tous passent. La commande est dans [Les tests](backend.md#les-tests) du backend.
+Les tests de `tests/` couvrent la lecture des notes, la comparaison avec le modèle, les questions,
+la pose, la TVA, les relais de modèles et les routes du pré-devis. La commande est dans
+[Les tests](backend.md#les-tests) du backend.
 
 Dans ces tests, les réponses des modèles, du graphe et de la base sont simulées. Ils prouvent que le code réagit bien à une réponse donnée. Ils ne prouvent pas que :
 

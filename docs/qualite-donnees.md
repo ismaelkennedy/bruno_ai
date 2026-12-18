@@ -2,6 +2,9 @@
 
 Cette page explique comment les fichiers de Bruno ont été nettoyés, les choix que nous avons faits et ce que les données ne permettent pas de dire.
 
+Les nombres ci-dessous décrivent le jeu de fichiers traité pour la démonstration. Ils ne garantissent
+pas que les bases en ligne contiennent actuellement les mêmes données.
+
 ## Nos règles
 
 1. Les fichiers d'origine ne sont jamais modifiés. Les scripts écrivent de nouveaux CSV.
@@ -136,9 +139,8 @@ Le nom des fichiers PDF ne correspond pas au client. Nous utilisons le nom écri
 
 ## Les tests
 
-```
-pip install -r src/pipeline/requirements.txt
-python -m pytest
+```powershell
+uv run --with-requirements src/pipeline/requirements.txt python -m pytest
 ```
 
 Les tests vérifient les règles de nettoyage, le refus des devis et des factures faux, et la lecture des 6 scans par l'OCR. Sans le dossier `data/`, les deux tests qui en ont besoin sont ignorés. Les requêtes SQL ne sont pas couvertes : elles ont été essayées à la main sur une base de test.
@@ -147,17 +149,23 @@ Les tests vérifient les règles de nettoyage, le refus des devis et des facture
 
 Les fichiers de Bruno, dans `data/`, ne sont pas sur GitHub : il faut les demander à l'équipe et les placer dans le dossier `data/` du projet. L'adresse de la base se met dans un fichier `.env` (`DATABASE_URL`).
 
-```
-pip install -r src/pipeline/requirements.txt
-python src/pipeline/referentiel.py
-python src/pipeline/devis.py
-python src/pipeline/devis_pdf.py
-python src/pipeline/correspondances.py
-python src/pipeline/tarifs.py
-python src/pipeline/planning.py
-python src/pipeline/compta.py
-python src/pipeline/factures.py
-python src/pipeline/load_sql.py
+Avant de lancer ces commandes, vérifie que `DATABASE_URL` pointe vers une base de test que tu peux
+modifier. Le chargement met les données à jour ; ne le lance pas sur une base partagée ou de
+production sans accord.
+
+```powershell
+uv sync
+uv pip install -r src/pipeline/requirements.txt
+uv run python src/pipeline/referentiel.py
+uv run python src/pipeline/devis.py
+uv run python src/pipeline/devis_pdf.py
+uv run python src/pipeline/correspondances.py
+uv run python src/pipeline/tarifs.py
+uv run python src/pipeline/planning.py
+uv run python src/pipeline/compta.py
+uv run python src/pipeline/factures.py
+uv run python src/pipeline/load_sql.py
+uv run python src/pipeline/load_graphe.py
 ```
 
 Si un script signale un nom inconnu, il faut l'ajouter dans `data/relations/decisions_noms.csv`, puis relancer `correspondances.py`. Une ligne ajoutée directement dans `data/correspondances.csv` serait effacée au prochain lancement.

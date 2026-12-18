@@ -124,7 +124,7 @@ Une information inconnue est affichée comme telle. Elle n'est jamais remplacée
 | L'API ne répond pas | « Le serveur ne répond pas. Vérifiez votre connexion. » |
 | Erreur pendant le calcul du pré-devis | Le message précis de l'API |
 | Limite de Groq atteinte pendant ce calcul | « Limite gratuite de Groq atteinte sur les deux modèles : réessayez dans une minute (ou demain si le quota du jour est épuisé). » |
-| Erreur sur une autre route | « Erreur du serveur (503). », avec le code de l'erreur |
+| Erreur sur une autre route | « Erreur du serveur (code HTTP). » |
 | Fichier trop lourd | « Fichier trop lourd (10 Mo maximum). », ou 25 Mo pour un son |
 | Micro refusé | « Accès au micro refusé : autorisez-le dans les réglages du navigateur. » |
 
@@ -132,12 +132,12 @@ Une information inconnue est affichée comme telle. Elle n'est jamais remplacée
 
 ### En local
 
-Il faut Node.js 22.22 ou plus, et l'API lancée : voir [lancer le backend](backend.md#lancer-le-backend).
+Il faut Node.js 20.19 ou plus (ou 22.12 ou plus) et l'API lancée. Pour démarrer les deux services,
+voir le [guide de lancement à la racine](../README.md#lancer-le-projet-en-local-windows).
 
 ```bash
 cd src/frontend
-cp .env.example .env
-npm install
+npm ci
 npm run dev
 ```
 
