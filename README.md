@@ -27,114 +27,168 @@ Navigateur ──▶ Front React (Vercel) ──▶ API FastAPI (Render)
 | `data/relations` | CSV | Liens entre règles et catégories de produits (données de référence) |
 | `tests` | pytest | Tests automatiques (sans base, sans graphe, sans modèle d'IA) |
 
-### Comment un pré-devis est construit
+### Le pré-devis, en bref
 
-1. **Lecture sûre par regex** (`agent/extraction.py`) : client, année du bâtiment, usage, étage,
-   quantités, récapitulatif « je répète… ». Ce qui a une forme fixe n'est pas confié au modèle.
-2. **Rapprochement par le modèle d'IA** (`rag/rag.py`) : la note est rapprochée des produits de Bruno.
-3. **Comparaison** : si les regex et le modèle ne sont pas d'accord, une question est posée à Bruno.
-4. **Pose et majorations** (`agent/chiffrage.py`) : temps de pose et majorations du chantier (étage
-   sans ascenseur, dépose totale…) viennent du graphe. Le forfait habituel de Bruno est comparé.
-5. **TVA** (`agent/tva.py`) : un arbre de décision applique les règles du graphe, ligne par ligne
-   (20 %, 10 % ou 5,5 %). En cas de doute, la question est posée.
-6. **Totaux et enregistrement** : HT, TVA par taux, TTC. Le brouillon est enregistré dans la base.
+Le code lit les informations claires de la note. Le modèle propose des produits, puis le code
+vérifie les quantités, consulte les règles, calcule la pose et la TVA. En cas de doute, il demande
+confirmation. Bruno relit et décide : rien n'est envoyé automatiquement au client.
 
-### Le choix du modèle d'IA (automatique)
+Avec `LLM_PROVIDER=auto`, l'API choisit Ollama sur le PC s'il est disponible ; sinon, elle utilise
+Groq si une clé est configurée. En ligne, les notes, photos ou enregistrements peuvent être envoyés
+à Groq. La page **État de l'outil** indique quel modèle est utilisé. Les détails sont dans
+[docs/agent.md](docs/agent.md).
 
-Avec `LLM_PROVIDER=auto` (valeur par défaut), l'API choisit seule :
+## Lancer le projet en local (Windows)
 
-- **Ollama** si il tourne sur la machine avec le modèle `qwen2.5vl:7b` : rien ne sort du poste ;
-- sinon **Groq** (offre gratuite) si `GROQ_API_KEY` est renseignée : c'est le cas en ligne sur Render.
+Il faut Python 3.12 ou plus, [uv](https://docs.astral.sh/uv/), Node.js 20.19+ ou 22.12+,
+et les accès à PostgreSQL et Neo4j. Les données de Bruno ne sont pas incluses dans Git.
 
-Si Ollama plante en cours de route, Groq refait la demande. Si le quota gratuit d'un modèle Groq est
-atteint, un modèle de secours prend le relais (`gpt-oss-120b` → `gpt-oss-20b`,
-`whisper-large-v3` → `whisper-large-v3-turbo`). La page **État de l'outil** montre le modèle utilisé.
+### 1. Préparer l'API
 
-| Usage | En local (Ollama) | En ligne (Groq) |
-|---|---|---|
-| Note écrite → produits | `qwen2.5vl:7b` | `openai/gpt-oss-120b` |
-| Photo de note manuscrite | `qwen2.5vl:7b` | `qwen/qwen3.8-27b` |
-| Dictée | Whisper `small` (faster-whisper) | `whisper-large-v3` |
-| Question au référentiel | `qwen2.5vl:7b` | `openai/gpt-oss-120b` |
+Depuis la racine du dépôt, dans PowerShell :
 
-## Lancer le projet en local
+```powershell
+if (-not (Test-Path .env)) {
+    Copy-Item .env.example .env
+}
+notepad .env
+```
 
-Prérequis : [uv](https://docs.astral.sh/uv/) (Python), Node.js 20+, et un fichier `.env` à la racine.
+Renseigne au minimum les accès `DATABASE_URL`, `NEO4J_URI`, `NEO4J_USER` et `NEO4J_PASSWORD`.
+Pour `LLM_PROVIDER=auto`, il faut soit Ollama avec le modèle configuré, soit une `GROQ_API_KEY`.
+Laisse `FRONT_ORIGINS=http://localhost:5173` pour le front local. Ne partage pas et ne committe
+jamais le fichier `.env`.
+Si tu forces `LLM_PROVIDER=anthropic`, renseigne aussi `ANTHROPIC_API_KEY` ; ce fournisseur peut
+être payant.
 
-```bash
-# 1. Variables : copier le modèle puis remplir les valeurs (base, Neo4j, clé Groq…)
-cp .env.example .env
+Dans ce premier terminal, toujours à la racine :
 
-# 2. Modèle local (facultatif : sans lui, l'API utilise Groq)
-ollama pull qwen2.5vl:7b
-
-# 3. API : http://localhost:8000 (essai des routes sur /docs)
+```powershell
 uv sync
 uv run uvicorn backend.app.main:app --reload
+```
 
-# 4. Front : http://localhost:5173
-cd src/frontend
-cp .env.example .env      # VITE_API_URL=http://localhost:8000 et VITE_USE_MOCKS=false
-npm install
+Laisse ce terminal ouvert. L'API doit répondre sur http://localhost:8000 ; sa documentation est
+sur http://localhost:8000/docs.
+
+### 2. Préparer et lancer le front
+
+Ouvre un **deuxième terminal PowerShell** :
+
+```powershell
+Set-Location src\frontend
+if (-not (Test-Path .env)) {
+    Copy-Item .env.example .env
+}
+notepad .env
+```
+
+Dans `src/frontend/.env`, mets ces valeurs :
+
+```dotenv
+VITE_API_URL=http://localhost:8000
+VITE_USE_MOCKS=false
+```
+
+Puis lance le front :
+
+```powershell
+npm ci
 npm run dev
 ```
 
-Le code de l'API est installé comme un paquet du projet par `uv sync` : la commande de lancement
-reste `backend.app.main:app`, même si le code est rangé dans `src/backend`.
+Ouvre http://localhost:5173. Le front et l'API doivent tous les deux rester lancés.
+Si `VITE_USE_MOCKS=true`, certaines pages utilisent des données fictives ; ce n'est pas la base
+de Bruno.
 
-### Variables de `.env`
+### Modèle local (facultatif)
 
-| Variable | Rôle |
-|---|---|
-| `DATABASE_URL` | Base PostgreSQL (Supabase, adresse du pooler) |
-| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Graphe du référentiel |
-| `NEO4J_ACCES` | `https` si le port 7687 est bloqué par le réseau |
-| `LLM_PROVIDER` | `auto` (conseillé), ou `ollama`, `groq`, `anthropic` pour forcer un choix |
-| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Modèle local (`http://localhost:11434`, `qwen2.5vl:7b`) |
-| `GROQ_API_KEY` | Clé gratuite créée sur console.groq.com (API Keys) |
-| `WHISPER_MODEL` | Modèle de dictée local (`small` par défaut) |
-| `FRONT_ORIGINS` | Adresses du front autorisées à appeler l'API |
+Installe Ollama, puis télécharge le modèle utilisé par défaut :
 
-Le fichier `.env` n'est jamais versionné. Le front n'a aucun secret : ses variables `VITE_` sont
-visibles dans le navigateur.
-
-### Charger les données
-
-Le dossier `data/` (fichiers de Bruno) n'est pas sur GitHub : il faut le demander à l'équipe.
-
-```bash
-pip install -r src/pipeline/requirements.txt
-python src/pipeline/referentiel.py && python src/pipeline/devis.py && python src/pipeline/devis_pdf.py
-python src/pipeline/tarifs.py && python src/pipeline/planning.py && python src/pipeline/compta.py
-python src/pipeline/factures.py
-python src/pipeline/load_sql.py      # crée les tables et range les CSV propres dans PostgreSQL
-python src/pipeline/load_graphe.py   # copie le référentiel dans Neo4j
+```powershell
+ollama pull qwen2.5vl:7b
 ```
 
-Les choix de nettoyage sont expliqués dans [docs/qualite-donnees.md](docs/qualite-donnees.md).
-Les liens entre règles et catégories sont dans `data/relations/categories.csv` et
-`data/relations/liens_regles.csv` : après une modification, relancer `load_sql.py` puis `load_graphe.py`.
+Avec `LLM_PROVIDER=auto`, l'API utilise Ollama s'il répond avec le modèle configuré ; sinon, elle
+utilise Groq si `GROQ_API_KEY` est renseignée. Les notes envoyées à Groq quittent le PC.
+
+### Charger les données (uniquement si la base est vide)
+
+Les fichiers source de Bruno ne sont pas dans Git : demande-les à l'équipe et place-les dans
+`data/`. Il faut aussi avoir accès à une base de test que tu es autorisé à modifier. **Ne lance
+pas l'import sur une base partagée ou de production sans accord.**
+
+Place les fichiers aux emplacements attendus par les scripts :
+
+| Fichier source | Emplacement |
+|---|---|
+| Référentiel Excel | `data/2-Referentiels-Ateliers-Michel.xlsx` |
+| Suivi des devis et tarifs | `data/01-Tableurs-de-Bruno/SUIVI DEVIS 2026 v3 FINAL (2).xlsx` |
+| Planning des poses | `data/01-Tableurs-de-Bruno/planning poses 2026.xlsx` |
+| Devis PDF | `data/04-Devis-anciens/` |
+| Export comptable | `data/02-Comptabilite/export_compta_2026_cabinet.csv` |
+| Factures scannées | `data/03-Factures-fournisseurs-scannees/` |
+
+Depuis la racine du dépôt :
+
+```powershell
+uv sync
+uv pip install -r src/pipeline/requirements.txt
+uv run python src/pipeline/referentiel.py
+uv run python src/pipeline/devis.py
+uv run python src/pipeline/devis_pdf.py
+uv run python src/pipeline/correspondances.py
+uv run python src/pipeline/tarifs.py
+uv run python src/pipeline/planning.py
+uv run python src/pipeline/compta.py
+uv run python src/pipeline/factures.py
+uv run python src/pipeline/load_sql.py
+uv run python src/pipeline/load_graphe.py
+```
+
+Les étapes de nettoyage et les décisions prises sont détaillées dans
+[docs/qualite-donnees.md](docs/qualite-donnees.md).
 
 ## Tests
 
-```bash
-uv run --with-requirements src/pipeline/requirements.txt python -m pytest   # 186 tests, gratuits
-uv run python tests/verifier_neo4j.py                                     # connexion au vrai graphe
-cd src/frontend && npm run lint && npm run build                         # front
+Depuis la racine, les tests du backend et du pipeline se lancent ainsi :
+
+```powershell
+uv run --with-requirements src/pipeline/requirements.txt python -m pytest
 ```
 
-Les tests remplacent la base, le graphe et le modèle d'IA par des faux : ils ne coûtent rien et
-n'envoient aucune note à l'extérieur. Ils couvrent les regex, la TVA, la pose, le choix du modèle,
-les relais Ollama → Groq, les routes et le contrat avec le front.
+Ils remplacent la base, le graphe et les modèles par des réponses de test. Ils n'envoient pas de
+notes à un service externe. Pour vérifier le front, depuis `src/frontend` :
+
+```powershell
+npm run lint
+npm run build
+```
+
+`uv run python tests/verifier_neo4j.py` vérifie la connexion au vrai graphe et nécessite un `.env`
+configuré.
 
 ## Déploiement
 
 - **API sur Render** (offre gratuite) : `render.yaml` décrit le service. Render installe avec
   `uv sync --frozen --no-dev` et lance `uv run --no-dev uvicorn backend.app.main:app`.
-  Les secrets (`DATABASE_URL`, `NEO4J_*`, `GROQ_API_KEY`, `FRONT_ORIGINS`) se saisissent dans
-  l'interface de Render. Contrôle de santé : `/sante`.
+  Les secrets (`DATABASE_URL`, `NEO4J_*`, `GROQ_API_KEY`) se saisissent dans Render.
+  `FRONT_ORIGINS` doit contenir l'adresse exacte du front. Contrôle de santé : `/sante`.
 - **Front sur Vercel** : dossier racine `src/frontend`, variables `VITE_API_URL` (adresse Render) et
   `VITE_USE_MOCKS=false`.
+
+Le site public passe par Vercel pour afficher les pages, puis par Render pour charger les données.
+PostgreSQL et Neo4j sont des services distants : aucun PC de l'équipe n'a besoin de rester allumé.
+Render peut mettre l'API en veille.
+
+### Le site s'ouvre, mais les données ne s'affichent pas
+
+1. Ouvre l'adresse Render suivie de `/sante`. La réponse attendue est `{"statut":"ok"}`.
+   Une erreur indique que l'API ou son accès à PostgreSQL ne répond pas.
+2. Si `/sante` répond, ouvre `/monitoring` sur le site. Il indique si PostgreSQL, Neo4j et les
+   tarifs répondent ou s'ils sont vides.
+3. Si les services répondent mais qu'il manque des données, vérifie que les fichiers ont été
+   chargés dans les bases. Leur import n'est pas automatique.
 
 ## Vérifier l'état de l'outil
 
@@ -145,9 +199,12 @@ dictée. Le contrôle est en lecture seule : il ne génère ni ne sauvegarde de 
 ## Limites
 
 - **Le pré-devis reste à relire.** Les prix « à vérifier » et les TVA incertaines sont signalés.
-- **Quota Groq gratuit** : environ 100 demandes par jour et par modèle (200 avec le modèle de
-  secours). Au-delà, l'outil le dit clairement et il faut attendre le lendemain.
-- **Render gratuit** met l'API en veille : la première demande après une pause prend ~1 minute.
+- **Pas de connexion par mot de passe.** Ne mets pas de données client réelles sur le site avant
+  d'avoir protégé l'accès à l'application et à l'API.
+- **Quota Groq gratuit** : il dépend du modèle et du compte. Si un quota est épuisé, l'API essaie
+  un modèle de secours lorsqu'il est configuré ; sinon, elle affiche une erreur.
+- **Render gratuit** peut mettre l'API en veille. La première demande peut être lente ; si l'API
+  reste indisponible, vérifie son état et ses logs dans Render.
 - **Dictée** : la transcription doit être relue avant de générer le pré-devis (noms propres, chiffres).
 - **Réseaux filtrés** : certains réseaux (école, entreprise) bloquent la base Supabase (ports 5432 et
   6543). Un partage de connexion règle le problème.
@@ -163,6 +220,8 @@ dictée. Le contrôle est en lecture seule : il ne génère ni ne sauvegarde de 
 
 ## Documentation
 
-- [docs/qualite-donnees.md](docs/qualite-donnees.md) : nettoyage des données et leurs limites.
-- [src/frontend/README.md](src/frontend/README.md) : organisation du front.
+- [docs/backend.md](docs/backend.md) : API, bases de données, graphe et déploiement.
+- [docs/frontend.md](docs/frontend.md) : pages, parcours de l'interface et appels API.
+- [docs/agent.md](docs/agent.md) : génération d'un pré-devis et rôle des modèles.
+- [docs/qualite-donnees.md](docs/qualite-donnees.md) : préparation des fichiers et limites des données.
 - L'API documente chaque route sur `/docs` (Swagger, généré par FastAPI).
