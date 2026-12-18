@@ -168,18 +168,21 @@ def _controle_tarifs(etat, references_graphe):
 
 def _controle_ollama():
     debut = time.perf_counter()
-    load_dotenv(db.RACINE / ".env")
-    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    try:
+        fournisseur = rag.fournisseur()
+    except RuntimeError as erreur:
+        return _controle("ollama", "Ollama", "erreur", str(erreur), debut)
     if fournisseur == "anthropic":
         return _controle(
             "ollama", "Ollama", "non_concerne",
             "Le pré-devis est configuré pour utiliser Anthropic, pas Ollama.",
             debut,
         )
-    if fournisseur != "ollama":
+    if fournisseur == "groq":
         return _controle(
-            "ollama", "Ollama", "erreur",
-            "LLM_PROVIDER doit être « ollama » ou « anthropic ».",
+            "ollama", "Ollama", "non_concerne",
+            "Ollama ne tourne pas sur ce serveur : le modèle gratuit de Groq prend le relais "
+            "(voir « Modèle en ligne »).",
             debut,
         )
 
@@ -233,6 +236,16 @@ def _controle_ollama():
 def _controle_whisper():
     debut = time.perf_counter()
     load_dotenv(db.RACINE / ".env")
+    try:
+        en_ligne = rag.fournisseur() == "groq"
+    except RuntimeError:
+        en_ligne = False
+    if en_ligne:
+        return _controle(
+            "whisper", "Whisper (audio)", "ok",
+            "Les dictées sont transcrites par Whisper chez Groq (version en ligne).",
+            debut,
+        )
     if importlib.util.find_spec("faster_whisper") is None:
         return _controle(
             "whisper", "Whisper (audio)", "erreur",
@@ -269,26 +282,104 @@ def _controle_whisper():
     )
 
 
-def _controle_anthropic():
+def _controle_modele_en_ligne():
+    """Le modèle hébergé : Groq (gratuit, en ligne), ou Anthropic s'il est imposé."""
     debut = time.perf_counter()
     load_dotenv(db.RACINE / ".env")
-    if os.getenv("LLM_PROVIDER", "ollama").strip().lower() == "ollama":
+    try:
+        fournisseur = rag.fournisseur()
+    except RuntimeError as erreur:
+        return _controle("modele_en_ligne", "Modèle en ligne", "erreur", str(erreur), debut)
+    if fournisseur == "groq":
+        return _controle_groq(debut)
+    if fournisseur == "anthropic":
+        if not os.getenv("ANTHROPIC_API_KEY") or not os.getenv("ANTHROPIC_MODEL"):
+            return _controle(
+                "modele_en_ligne", "Modèle en ligne (Anthropic)", "erreur",
+                "LLM_PROVIDER=anthropic, mais la clé ou le modèle Anthropic n'est pas configuré.",
+                debut,
+            )
         return _controle(
-            "anthropic", "Questions au référentiel", "ok",
-            "Les questions au référentiel utilisent le modèle local Ollama (voir son contrôle) : "
-            "aucune demande n'est envoyée à Anthropic.",
+            "modele_en_ligne", "Modèle en ligne (Anthropic)", "attention",
+            "Les demandes partent vers l'API Anthropic (payante). "
+            "La configuration est présente, mais ce contrôle ne teste ni la clé ni l'API.",
             debut,
         )
-    if not os.getenv("ANTHROPIC_API_KEY") or not os.getenv("ANTHROPIC_MODEL"):
+    # Ollama est utilisé : Groq n'est qu'un relais possible en mode automatique
+    if (os.getenv("LLM_PROVIDER") or "auto").strip().lower() == "auto" and os.getenv("GROQ_API_KEY"):
+        controle = _controle_groq(debut)
+        if controle["statut"] == "ok":
+            controle["statut"] = "non_concerne"
+            controle["detail"] = ("Non utilisé : Ollama répond sur ce poste. La clé Groq est valide : "
+                                  "Groq prendra le relais si Ollama s'arrête.")
+        return controle
+    return _controle(
+        "modele_en_ligne", "Modèle en ligne (Groq)", "non_concerne",
+        "Non utilisé : tout passe par Ollama sur ce poste, aucune demande ne sort de la machine.",
+        debut,
+    )
+
+
+def _modele_utilise():
+    """Le modèle d'IA réellement utilisé pour le pré-devis, le référentiel, la photo et la dictée."""
+    load_dotenv(db.RACINE / ".env")
+    choix = (os.getenv("LLM_PROVIDER") or "auto").strip().lower()
+    mode_choix = "choisi automatiquement" if choix == "auto" else "imposé par LLM_PROVIDER"
+    try:
+        fournisseur = rag.fournisseur()
+    except RuntimeError as erreur:
+        return {"fournisseur": None, "nom": "Aucun", "detail": str(erreur), "local": True}
+    if fournisseur == "ollama":
+        return {
+            "fournisseur": "ollama", "local": True,
+            "nom": f"Ollama sur ce poste ({os.getenv('OLLAMA_MODEL') or 'modèle non configuré'})",
+            "detail": f"Mode local, {mode_choix} : les notes, photos et dictées restent sur la machine. "
+                      "Compter 10 à 30 secondes par pré-devis.",
+        }
+    if fournisseur == "groq":
+        return {
+            "fournisseur": "groq", "local": False,
+            "nom": f"Groq, offre gratuite ({os.getenv('GROQ_MODEL') or rag.GROQ_MODELE})",
+            "detail": f"Mode en ligne, {mode_choix} : les notes, photos et dictées sont envoyées à Groq. "
+                      "Limite gratuite : environ 100 pré-devis par jour et 3 par minute.",
+        }
+    return {
+        "fournisseur": "anthropic", "local": False,
+        "nom": f"Anthropic ({os.getenv('ANTHROPIC_MODEL') or 'modèle non configuré'})",
+        "detail": f"Mode en ligne payant, {mode_choix} : les notes sont envoyées à Anthropic.",
+    }
+
+
+def _controle_groq(debut):
+    """Vérifie la clé Groq en listant ses modèles : gratuit, ne génère rien."""
+    requete = urllib.request.Request(
+        f"{rag.GROQ_URL}/models",
+        headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}", "User-Agent": "bruno-ai/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=10) as reponse:
+            modeles = {m.get("id") for m in json.loads(reponse.read().decode("utf-8")).get("data", [])}
+    except (OSError, ValueError, AttributeError) as erreur:
+        logger.exception("Échec du contrôle Groq")
         return _controle(
-            "anthropic", "Questions au référentiel", "erreur",
-            "Cette fonction utilise Anthropic, mais sa clé ou son modèle n'est pas configuré.",
+            "modele_en_ligne", "Modèle en ligne (Groq)", "erreur",
+            f"Groq ne répond pas ou refuse la clé GROQ_API_KEY ({type(erreur).__name__}).",
+            debut,
+        )
+    attendus = [os.getenv("GROQ_MODEL") or rag.GROQ_MODELE,
+                os.getenv("GROQ_MODELE_VISION") or rag.GROQ_MODELE_VISION,
+                os.getenv("GROQ_MODELE_AUDIO") or rag.GROQ_MODELE_AUDIO]
+    absents = [m for m in attendus if m not in modeles]
+    if absents:
+        return _controle(
+            "modele_en_ligne", "Modèle en ligne (Groq)", "attention",
+            f"La clé Groq marche, mais ces modèles ne sont pas disponibles : {', '.join(absents)}.",
             debut,
         )
     return _controle(
-        "anthropic", "Questions au référentiel", "attention",
-        "Les questions au référentiel envoient leur demande à l'API Anthropic. "
-        "La configuration est présente, mais ce contrôle ne teste ni la clé ni l'API.",
+        "modele_en_ligne", "Modèle en ligne (Groq)", "ok",
+        "Pré-devis, référentiel, photo et dictée passent par l'offre gratuite de Groq "
+        f"({', '.join(attendus)}).",
         debut,
     )
 
@@ -305,7 +396,7 @@ def monitoring():
         erreur_tarifs or _controle_tarifs(etat_tarifs, references_graphe),
         _controle_ollama(),
         _controle_whisper(),
-        _controle_anthropic(),
+        _controle_modele_en_ligne(),
     ]
     statuts = {controle["statut"] for controle in controles}
     statut_global = (
@@ -316,5 +407,6 @@ def monitoring():
     return {
         "controle_le": datetime.now(timezone.utc).isoformat(),
         "statut_global": statut_global,
+        "modele": _modele_utilise(),
         "controles": controles,
     }

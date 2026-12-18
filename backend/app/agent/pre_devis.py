@@ -83,19 +83,30 @@ def _normaliser_selections(selections, ouvrages, questions, recap=None):
 
     # Le récapitulatif (« je répète : … ») fait foi : il corrige aussi un modèle qui a lu
     # deux fois les produits (une fois dans la note, une fois dans le récapitulatif)
-    for type_produit, lu in (recap or {}).items():
-        codes = codes_par_type.get(type_produit, set())
-        if type(lu.get("quantite")) is not int or not lu.get("sure") or len(codes) != 1:
-            continue
-        code = next(iter(codes))
-        if regroupees[code][1] != lu["quantite"]:
+    def appliquer_recap(code, quantite, extrait):
+        if regroupees[code][1] != quantite:
             _ajouter_question(
                 questions,
-                f"{code} : {lu['quantite']} retenu(s) d'après le récapitulatif de la note "
-                f"(« {lu['extraits'][0]} ») ; le modèle en comptait {regroupees[code][1]}.",
+                f"{code} : {quantite} retenu(s) d'après le récapitulatif de la note "
+                f"(« {extrait} ») ; le modèle en comptait {regroupees[code][1]}.",
             )
-            regroupees[code][1] = lu["quantite"]
-        recap_applique.add(type_produit)
+            regroupees[code][1] = quantite
+
+    for type_produit, lu in (recap or {}).items():
+        codes = codes_par_type.get(type_produit, set())
+        if len(codes) == 1 and type(lu.get("quantite")) is int and lu.get("sure"):
+            appliquer_recap(next(iter(codes)), lu["quantite"], lu["extraits"][0])
+            recap_applique.add(type_produit)
+            continue
+        # « 4 fen pvc, 1 fen bois » : un produit par matériau, chacun prend sa quantité
+        par_materiau = lu.get("par_materiau") or {}
+        matieres = {code: materiau(regroupees[code][0]["designation"]) for code in codes}
+        if len(codes) > 1 and len(set(matieres.values())) == len(codes) \
+                and all(matiere in par_materiau for matiere in matieres.values()):
+            for code, matiere in matieres.items():
+                appliquer_recap(code, par_materiau[matiere],
+                                f"{par_materiau[matiere]} {type_produit.replace('_', ' ')} {matiere}")
+            recap_applique.add(type_produit)
 
     # Doublons non tranchés par le récapitulatif : Bruno doit le savoir
     for code in sorted(doublons):
@@ -300,6 +311,12 @@ def pre_devis(
         })
         produits_ref.append(lien_regles or None)
 
+    if not lignes and not faits["ouvrages"]:
+        raise ValueError(
+            "Aucun produit du catalogue n'a été reconnu dans la note. Précisez les ouvrages "
+            "(fenêtre, porte-fenêtre, baie, porte d'entrée, volet) ou ajoutez le produit à vos tarifs."
+        )
+
     if rapproches:
         _ajouter_question(
             questions,
@@ -451,19 +468,18 @@ def _comparer_age_et_usage(age, usage, faits, questions):
 
 
 _QUESTION_AGE = re.compile(r"\b(?:âge|age|année|annee)\b", re.IGNORECASE)
-_QUESTION_QUANTITE = re.compile(r"quantit|combien", re.IGNORECASE)
+_QUESTION_QUANTITE = re.compile(r"quantit|combien|\bnombre\b", re.IGNORECASE)
 _QUESTION_USAGE = re.compile(r"\busage\b|logement ou (?:un )?local", re.IGNORECASE)
 
 
 def _retirer_questions_deja_resolues(questions, questions_du_modele, age, faits):
     """Le modèle redemande parfois l'âge, l'usage ou une quantité que la note donne déjà :
     inutile pour Bruno. Seules les questions du modèle sont retirées, jamais celles du code."""
-    usage_lu = faits.get("usage") in {"logement", "local"}
     recap_sur = {t for t, lu in faits.get("recapitulatif", {}).items() if lu.get("sure")}
 
     def deja_resolue(q):
-        return ((age is not None and _QUESTION_AGE.search(q))
-                or (usage_lu and _QUESTION_USAGE.search(q))
+        # L'âge et l'usage sont lus, comparés et demandés par le code : jamais deux fois la même question
+        return (_QUESTION_AGE.search(q) or _QUESTION_USAGE.search(q)
                 or (_QUESTION_QUANTITE.search(q) and type_ouvrage(q) in recap_sur))
 
     questions[:] = [q for q in questions if q not in questions_du_modele or not deja_resolue(q)]
@@ -481,6 +497,9 @@ def _comparer_quantites(lignes, faits, questions):
         recap = faits.get("recapitulatif", {}).get(type_)
         if recap and recap.get("sure") and recap["quantite"] == au_brouillon.get(type_):
             continue  # le récapitulatif de la note a tranché
+        if recap and recap.get("par_materiau") \
+                and sum(recap["par_materiau"].values()) == au_brouillon.get(type_):
+            continue  # « 4 fen pvc, 1 fen bois » : tranché matériau par matériau
         if type_ not in au_brouillon:
             _ajouter_question(
                 questions,

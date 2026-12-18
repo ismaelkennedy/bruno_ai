@@ -134,7 +134,7 @@ def test_signale_les_etapes_reelles_du_calcul():
 
 def test_produit_inconnu_est_signale_et_non_ajoute_au_devis():
     resultat = pre_devis(
-        "Installer un produit inexistant.",
+        "Installer une fenêtre spéciale.",
         demander_fn=Mock(return_value=demande(
             lignes=[{"produit": "INCONNU", "quantite": 1}]
         )),
@@ -452,7 +452,7 @@ def test_client_reconnu_dans_la_base():
 
 
 def test_quantites_contradictoires_dans_la_note_n_ecrasent_pas_le_modele():
-    # Mémo vocal : 4 fenêtres, puis « les quatre fenêtres », puis une correction « trois fenêtres »
+    # Mémo vocal : 4 fenêtres ; « sur les quatre fenêtres, non pardon sur trois » parle des volets
     note = ("chez madame pasquier appart au troisième étage sans ascenseur, elle veut changer "
             "quatre fenêtres en PVC deux vantaux, et les volets roulants électriques sur les "
             "quatre fenêtres, non pardon sur trois fenêtres, l'immeuble il date de 1965")
@@ -467,7 +467,7 @@ def test_quantites_contradictoires_dans_la_note_n_ecrasent_pas_le_modele():
     quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
     assert quantites == {"FEN-PVC-2V": 4, "VR-ELEC": 3}  # pas 11 fenêtres
     assert not any("ajustée" in q for q in resultat["questions"])
-    assert any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
+    assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
     assert not any("1965 ans" in q for q in resultat["questions"])
     assert resultat["age_batiment_annees"] >= 61
 
@@ -515,7 +515,8 @@ def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
         demander_fn=Mock(return_value=demande(
             age_batiment_annees=None,
             questions=["Quelle est l'année de construction de l'immeuble ?", "Quel est l'usage de l'immeuble ?",
-                       "Quelle est la quantité de fenêtres PVC à changer ?"],
+                       "Quelle est la quantité de fenêtres PVC à changer ?",
+                       "Il y a-t-il une erreur dans le nombre de fenêtres PVC à remplacer ?"],
             lignes=[{"produit": "FEN-PVC-2V", "quantite": 4}, {"produit": "PF-PVC", "quantite": 1},
                     {"produit": "VR-ELEC", "quantite": 3}, {"produit": "FEN-PVC-2V", "quantite": 3},
                     {"produit": "PF-PVC", "quantite": 1}, {"produit": "VR-ELEC", "quantite": 3}])),
@@ -528,5 +529,49 @@ def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
     assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
     assert not any("a répété le produit" in q for q in resultat["questions"])
     assert not any("année de construction" in q or "usage de l'immeuble" in q for q in resultat["questions"])
-    assert not any("quantité de fenêtres PVC" in q for q in resultat["questions"])
+    assert not any("quantité de fenêtres PVC" in q or "nombre de fenêtres" in q for q in resultat["questions"])
     assert resultat["age_batiment_annees"] >= 51
+
+
+def test_recapitulatif_par_materiau_quand_deux_produits_du_meme_type():
+    # Le modèle a mal compté les fenêtres PVC ; le récapitulatif donne 4 PVC et 1 bois
+    note = ("séjour : 2 fenetres PVC 2 vantaux\ncuisine : 1 fenêtre bois 2 vantaux\n"
+            "chambres : 3 fenêtres pvc 2v aussi, non en fait 2\n"
+            "je répète : 4 fen pvc, 1 fen bois")
+    bois = {"produit": "FEN-BOIS-2V", "designation": "Fenêtre bois 2 vantaux",
+            "prix_vente_ht": Decimal("700.00"), "ref_referentiel": "BOIS-FEN-01"}
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "FEN-PVC-2V", "quantite": 1},
+                                                      {"produit": "FEN-BOIS-2V", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**bois)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 4, "FEN-BOIS-2V": 1}
+    assert any("FEN-PVC-2V : 4 retenu(s)" in q for q in resultat["questions"])
+
+
+def test_note_sans_aucun_ouvrage_refusee_avec_un_message_clair():
+    with pytest.raises(ValueError, match="Aucun produit du catalogue"):
+        pre_devis(
+            "Rappeler M. Drouet lundi pour fixer un rendez-vous.",
+            demander_fn=Mock(return_value=demande(lignes=[])),
+            tarifs_fn=lambda: [tarif()],
+            lire_fn=graphe_tva,
+        )
+
+
+def test_questions_du_modele_sur_l_age_et_l_usage_jamais_en_double():
+    resultat = pre_devis(
+        "Installer une baie.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None, usage="inconnu",
+            questions=["Quel est l'âge du bâtiment en années ?", "Quel est l'usage du bâtiment ?"],
+            lignes=[{"produit": "BAIE-ALU-240", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=graphe_tva,
+    )
+    questions = resultat["questions"]
+    assert "Quel âge a le bâtiment ?" in questions  # la question du code reste
+    assert not any("en années" in q or "usage du bâtiment ?" in q for q in questions)

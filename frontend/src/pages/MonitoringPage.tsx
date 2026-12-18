@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getMonitoring } from '@/api/services'
 import { Badge, Button, Card, Chargement, Erreur, TitrePage } from '@/components/ui'
-import type { ControleMonitoring, StatutMonitoring } from '@/types/api'
+import type { ControleMonitoring, ModeleUtilise, StatutMonitoring } from '@/types/api'
 
 const libellesStatut: Record<StatutMonitoring, string> = {
   ok: 'Opérationnel',
@@ -26,6 +26,7 @@ export function MonitoringPage() {
   const [controles, setControles] = useState<ControleMonitoring[] | null>(null)
   const [statutGlobal, setStatutGlobal] = useState<StatutMonitoring | null>(null)
   const [controleLe, setControleLe] = useState<string | null>(null)
+  const [modele, setModele] = useState<ModeleUtilise | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [chargement, setChargement] = useState(true)
 
@@ -33,6 +34,7 @@ export function MonitoringPage() {
     setControles(rapport.controles)
     setStatutGlobal(rapport.statut_global)
     setControleLe(rapport.controle_le)
+    setModele(rapport.modele ?? null)
   }, [])
 
   const actualiser = useCallback(async () => {
@@ -87,6 +89,24 @@ export function MonitoringPage() {
             </div>
             <Badge ton={tonsStatut[statutGlobal]}>{libellesStatut[statutGlobal]}</Badge>
           </Card>
+
+          {modele && (
+            <Card
+              titre="Modèle d’IA utilisé"
+              action={
+                <Badge ton={modele.fournisseur ? (modele.local ? 'succes' : 'marque') : 'danger'}>
+                  {modele.fournisseur ? (modele.local ? 'Local' : 'En ligne') : 'Aucun'}
+                </Badge>
+              }
+            >
+              <p className="font-bold">{modele.nom}</p>
+              <p className="mt-1 text-sm">{modele.detail}</p>
+              <p className="mt-3 text-xs text-muted">
+                Pré-devis, questions au référentiel, photo et dictée utilisent ce modèle. En local,
+                Ollama est choisi s’il tourne ; en ligne, Groq prend le relais.
+              </p>
+            </Card>
+          )}
 
           <div className="grid gap-4 md:grid-cols-2">
             {controles.map((controle) => (

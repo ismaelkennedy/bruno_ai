@@ -20,9 +20,18 @@ export type ControleMonitoring = {
   duree_ms: number
 }
 
+/** Le modèle d'IA réellement utilisé : Ollama en local, Groq (gratuit) en ligne. */
+export type ModeleUtilise = {
+  fournisseur: 'ollama' | 'groq' | 'anthropic' | null
+  nom: string
+  detail: string
+  local: boolean // true : les notes ne sortent pas de la machine
+}
+
 export type RapportMonitoring = {
   controle_le: string
   statut_global: StatutMonitoring
+  modele?: ModeleUtilise // absent avec un back plus ancien
   controles: ControleMonitoring[]
 }
 
