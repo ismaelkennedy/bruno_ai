@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { USE_MOCKS } from '@/api/client'
 import { notesExemples } from '@/api/mocks/preDevis'
 import {
@@ -29,8 +29,8 @@ const ETAPES_PREDEVIS: { cle: EtapePreDevis; libelle: string }[] = [
   { cle: 'enregistrement', libelle: 'Enregistrement du brouillon' },
 ]
 
-/** Saisie de la note de chantier. */
-function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
+/** Saisie de la note de chantier (aussi utilisée sur l'accueil « Ma journée »). */
+export function Saisie({ onResultat }: { onResultat: (p: PreDevis) => void }) {
   const [note, setNote] = useState('')
   const [chargement, setChargement] = useState(false)
   const [etapeCourante, setEtapeCourante] = useState<EtapePreDevis | null>(null)
@@ -302,7 +302,7 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">{pd.id}</p>
+          <p className="text-xs text-muted">{pd.id}</p>
           <h2 className="text-2xl font-extrabold tracking-tight">
             Pré-devis {pd.client ?? 'sans client'}
           </h2>
@@ -502,7 +502,9 @@ function ListePreDevis() {
 
 function AccueilPreDevis() {
   const navigate = useNavigate()
-  const [preDevis, setPreDevis] = useState<PreDevis | null>(null)
+  // En mode démo, un pré-devis généré depuis l'accueil arrive ici par l'état de navigation
+  const venuDeLAccueil = (useLocation().state as { preDevis?: PreDevis } | null)?.preDevis
+  const [preDevis, setPreDevis] = useState<PreDevis | null>(venuDeLAccueil ?? null)
 
   return (
     <div className="space-y-4">
