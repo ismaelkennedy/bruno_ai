@@ -468,7 +468,7 @@ def _comparer_age_et_usage(age, usage, faits, questions):
 
 
 _QUESTION_AGE = re.compile(r"\b(?:âge|age|année|annee)\b", re.IGNORECASE)
-_QUESTION_QUANTITE = re.compile(r"quantit|combien", re.IGNORECASE)
+_QUESTION_QUANTITE = re.compile(r"quantit|combien|\bnombre\b", re.IGNORECASE)
 _QUESTION_USAGE = re.compile(r"\busage\b|logement ou (?:un )?local", re.IGNORECASE)
 
 

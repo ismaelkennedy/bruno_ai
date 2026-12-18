@@ -515,7 +515,8 @@ def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
         demander_fn=Mock(return_value=demande(
             age_batiment_annees=None,
             questions=["Quelle est l'année de construction de l'immeuble ?", "Quel est l'usage de l'immeuble ?",
-                       "Quelle est la quantité de fenêtres PVC à changer ?"],
+                       "Quelle est la quantité de fenêtres PVC à changer ?",
+                       "Il y a-t-il une erreur dans le nombre de fenêtres PVC à remplacer ?"],
             lignes=[{"produit": "FEN-PVC-2V", "quantite": 4}, {"produit": "PF-PVC", "quantite": 1},
                     {"produit": "VR-ELEC", "quantite": 3}, {"produit": "FEN-PVC-2V", "quantite": 3},
                     {"produit": "PF-PVC", "quantite": 1}, {"produit": "VR-ELEC", "quantite": 3}])),
@@ -528,7 +529,7 @@ def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
     assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
     assert not any("a répété le produit" in q for q in resultat["questions"])
     assert not any("année de construction" in q or "usage de l'immeuble" in q for q in resultat["questions"])
-    assert not any("quantité de fenêtres PVC" in q for q in resultat["questions"])
+    assert not any("quantité de fenêtres PVC" in q or "nombre de fenêtres" in q for q in resultat["questions"])
     assert resultat["age_batiment_annees"] >= 51
 
 

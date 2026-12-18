@@ -459,7 +459,7 @@ def demander(note, catalogue):
         "Chaque ouvrage cité dans la note doit quand même avoir sa ligne : en cas de doute, "
         "retiens la quantité la plus probable (celle du récapitulatif « je répète » s'il "
         "existe, sinon la dernière correction) et pose la question. Ne laisse jamais de côté "
-        "un ouvrage cité. "
+        "un ouvrage cité. Ne pose pas de question sur ce que la note dit déjà clairement. "
         "Si le produit est incertain ou une information manque, ajoute une "
         "question et ne devine pas. Si l'âge ou l'année de construction n'est pas "
         "mentionné, renvoie null pour l'âge du bâtiment. Ne calcule aucun prix ni taux de TVA. "
