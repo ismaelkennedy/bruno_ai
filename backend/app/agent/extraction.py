@@ -15,6 +15,7 @@ import re
 import sys
 import unicodedata
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 
 # ---------- Lexique : les façons dont Bruno écrit chaque type d'ouvrage ----------
@@ -65,22 +66,44 @@ def _nombre(mot):
     return int(mot) if mot.isdigit() else NOMBRES[mot]
 
 
+_REPETITION = re.compile(r"\bje\s+r[eé]p[eè]te\b\s*:?", re.IGNORECASE)
+
+
+def recapitulatif(note):
+    """Les quantités du récapitulatif final (« je répète : 3 fenêtres PVC, 1 porte-fenêtre »).
+
+    C'est le dernier mot du commercial, après ses corrections : une quantité qu'il y donne
+    une seule fois pour un type d'ouvrage fait foi. Pas de récapitulatif -> {}.
+    """
+    repetition = _REPETITION.search(note)
+    if not repetition:
+        return {}
+    return quantites(note[repetition.end():])
+
+
 def quantites(note):
     """Les ouvrages cités, avec leur quantité quand elle est écrite juste avant.
 
     « 3 VR élec » -> volet_roulant : 3 ; « baie 240 alu » -> baie : quantité inconnue (None).
+    La quantité n'est « sure » que si la note la donne une seule fois. Plusieurs nombres pour
+    le même ouvrage (« quatre fenêtres… non pardon sur trois fenêtres ») peuvent être des
+    corrections ou des rappels : leur somme n'est pas fiable, on ne s'en sert pas pour corriger.
     """
-    texte, resultat = note, {}
+    repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
+    texte = note[:repetition.start()] if repetition else note
+    resultat = {}
     for type_ouvrage, motif in OUVRAGES.items():
         avec_nombre = re.compile(rf"\b{NOMBRE}\s+(?:x\s*)?(?:{motif})", re.IGNORECASE)
         for m in avec_nombre.finditer(texte):
-            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": []})
+            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": [], "nombres": []})
             ligne["quantite"] += _nombre(m.group(1))
+            ligne["nombres"].append(_nombre(m.group(1)))
             ligne["extraits"].append(_extrait(texte, m.start(), m.end(), 0))
         texte_sans_nombres = avec_nombre.sub(lambda m: " " * len(m.group(0)), texte)
         for m in re.finditer(motif, texte_sans_nombres, re.IGNORECASE):
-            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": []})
+            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": [], "nombres": []})
             ligne["quantite"] = None if ligne["quantite"] == 0 else ligne["quantite"]
+            ligne["sans_nombre"] = True
             ligne["extraits"].append(_extrait(texte, m.start(), m.end(), 10))
         # On efface ce qui a été lu, pour ne pas compter « porte-fenêtre » aussi comme « fenêtre »
         texte = re.sub(rf"(?:{NOMBRE}\s+(?:x\s*)?)?(?:{motif})", lambda m: " " * len(m.group(0)),
@@ -88,7 +111,39 @@ def quantites(note):
     for ligne in resultat.values():
         if ligne["quantite"] == 0:
             ligne["quantite"] = None
+        ligne["sure"] = len(ligne["nombres"]) == 1 and not ligne.pop("sans_nombre", False)
     return resultat
+
+
+# Une note se découpe en morceaux de phrase : un matériau ne qualifie que l'ouvrage de son morceau
+_MORCEAUX = re.compile(r"[\n,;+]|\s/\s|\b(?:et puis|puis|plus|ainsi que)\b", re.IGNORECASE)
+
+
+def materiaux_par_ouvrage(note):
+    """Les matériaux cités avec chaque ouvrage : {"fenetre": ["bois", "pvc"], "baie": ["alu"]}.
+
+    « 1 baie alu, 2 fenêtres pvc » -> la baie est en alu, les fenêtres en PVC.
+    Un ouvrage cité sans matériau reçoit « non précisé » : on ne peut alors rien exclure.
+    """
+    repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
+    texte = note[:repetition.start()] if repetition else note
+    resultat = {}
+    for morceau in _MORCEAUX.split(texte):
+        materiaux = {nom for nom, motif in MATERIAUX.items() if re.search(motif, morceau, re.IGNORECASE)}
+        reste = morceau
+        for type_, motif in OUVRAGES.items():  # porte-fenêtre avant fenêtre, comme pour les quantités
+            if re.search(motif, reste, re.IGNORECASE):
+                resultat.setdefault(type_, set()).update(materiaux or {"non précisé"})
+                reste = re.sub(motif, " ", reste, flags=re.IGNORECASE)
+    return {type_: sorted(valeurs) for type_, valeurs in resultat.items()}
+
+
+def materiau(designation):
+    """Le matériau d'un produit d'après sa désignation (« Fenêtre alu 1 vantail » -> alu)."""
+    for nom, motif in MATERIAUX.items():
+        if re.search(motif, designation, re.IGNORECASE):
+            return nom
+    return None
 
 
 def type_ouvrage(designation):
@@ -154,6 +209,8 @@ def extraire(note, aujourd_hui=None):
         faits["doutes_dans_la_note"] = doutes
 
     faits["ouvrages"] = quantites(note)
+    faits["recapitulatif"] = recapitulatif(note)
+    faits["materiaux_par_ouvrage"] = materiaux_par_ouvrage(note)
     faits["contraintes"] = contraintes(faits)
     faits["extraits"] = extraits
     return faits
@@ -193,10 +250,19 @@ def faits_pour_claude(faits):
 
 
 # Mots d'un nom de client qui ne l'identifient pas : civilités, formes juridiques, articles
-_MOTS_VIDES = {"m", "mme", "mr", "mlle", "et", "sci", "sarl", "sas", "eurl", "copro",
+_MOTS_VIDES = {"m", "mme", "mr", "mlle", "madame", "monsieur", "mademoiselle", "et", "sci", "sarl", "sas", "eurl", "copro",
                "mairie", "de", "du", "des", "la", "le", "les", "l", "d"}
 # Premiers mots d'une note qui ne sont pas un nom
 _PAS_UN_NOM = {"visite", "rdv", "chantier", "client", "cliente", "appel", "note", "devis"}
+
+
+def _nom_proche(mot, nom_client):
+    """« Paspier » est proche de « Mme Pasquier » : une ou deux lettres changent."""
+    cible = "".join(_mots(mot))
+    return len(cible) >= 4 and any(
+        SequenceMatcher(None, cible, m).ratio() >= 0.8
+        for m in _mots(nom_client) if m not in _MOTS_VIDES and len(m) >= 4
+    )
 
 
 def _mots(texte):
@@ -228,7 +294,9 @@ def client(note, clients):
         if ligne.strip() and not ligne.lstrip().startswith("["):
             for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", ligne):
                 if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
-                    return {"id": None, "nom": mot, "connu": False, "candidats": []}
+                    # Nom mal écrit (dictée, faute de frappe) : on propose le client proche, à confirmer
+                    proches = [c["nom"] for c in clients if _nom_proche(mot, c["nom"])]
+                    return {"id": None, "nom": mot, "connu": False, "candidats": proches}
             break
     return {"id": None, "nom": None, "connu": False, "candidats": []}
 

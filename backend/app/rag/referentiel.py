@@ -2,16 +2,21 @@
 
 1. Le référentiel est lu dans le graphe : règles, produits, accords fournisseurs.
    Chaque élément devient un court document avec son code (RGE-BAIE-02, KL-BAIE-ALU-02…).
-2. Claude répond uniquement à partir de ces documents et donne les codes qu'il a utilisés.
+2. Le modèle répond uniquement à partir de ces documents et donne les codes qu'il a utilisés.
+   Comme pour le pré-devis, LLM_PROVIDER choisit le modèle : Ollama en local par défaut
+   (rien ne sort de la machine), Anthropic seulement si LLM_PROVIDER=anthropic.
 3. Les sources sont construites par le code à partir des documents du graphe :
    un code inconnu est écarté, un extrait ne peut pas être inventé.
 
 Le référentiel est petit (une trentaine d'éléments) : il est envoyé en entier.
 S'il grossit, il faudra d'abord sélectionner les documents proches de la question.
 """
-import anthropic
+import os
 
-from backend.app.rag.rag import _environment, lire
+import anthropic
+from dotenv import load_dotenv
+
+from backend.app.rag.rag import ROOT, _demander_json_ollama, _environment, lire
 
 _OUTIL = "repondre_avec_le_referentiel"
 
@@ -71,45 +76,60 @@ def documents(lire_fn=lire):
     return docs
 
 
-def demander_claude(question, docs):
-    """Claude répond avec les seuls documents fournis et renvoie les codes utilisés."""
-    client = anthropic.Anthropic(api_key=_environment("ANTHROPIC_API_KEY"))
-    outil = {
-        "name": _OUTIL,
-        "description": "Répondre à la question avec les seuls documents du référentiel.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "reponse": {"type": "string"},
-                "codes": {"type": "array", "items": {"type": "string", "enum": sorted(docs)}},
-            },
-            "required": ["reponse", "codes"],
-            "additionalProperties": False,
+_SYSTEME = (
+    "Tu réponds aux questions d'un menuisier sur son référentiel (TVA, règles, produits, "
+    "temps de pose, accords fournisseurs). Tu utilises uniquement les documents fournis "
+    "et tu donnes les codes des documents utilisés. Si les documents ne permettent pas "
+    "de répondre, dis-le clairement et ne donne aucun chiffre. Réponds en français, "
+    "en 2 à 4 phrases."
+)
+
+
+def _schema(docs):
+    return {
+        "type": "object",
+        "properties": {
+            "reponse": {"type": "string"},
+            "codes": {"type": "array", "items": {"type": "string", "enum": sorted(docs)}},
         },
+        "required": ["reponse", "codes"],
+        "additionalProperties": False,
     }
+
+
+def demander_modele(question, docs):
+    """Le modèle configuré répond avec les seuls documents fournis et renvoie les codes utilisés."""
+    load_dotenv(ROOT / ".env")
+    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
     texte_docs = "\n".join(f"[{code}] {texte}" for code, texte in docs.items())
+    message = f"Documents du référentiel :\n{texte_docs}\n\nQuestion : {question}"
+
+    if fournisseur == "ollama":
+        return _demander_json_ollama(
+            [{"role": "system", "content": _SYSTEME + " Réponds uniquement par l'objet JSON demandé."},
+             {"role": "user", "content": message}],
+            _schema(docs),
+        )
+    if fournisseur != "anthropic":
+        raise RuntimeError("LLM_PROVIDER doit être « ollama » ou « anthropic ».")
+
+    client = anthropic.Anthropic(api_key=_environment("ANTHROPIC_API_KEY"))
     reponse = client.messages.create(
         model=_environment("ANTHROPIC_MODEL"),
         max_tokens=800,
-        system=(
-            "Tu réponds aux questions d'un menuisier sur son référentiel (TVA, règles, produits, "
-            "temps de pose, accords fournisseurs). Tu utilises uniquement les documents fournis "
-            "et tu donnes les codes des documents utilisés. Si les documents ne permettent pas "
-            "de répondre, dis-le clairement et ne donne aucun chiffre. Réponds en français, "
-            "en 2 à 4 phrases."
-        ),
-        tools=[outil],
+        system=_SYSTEME,
+        tools=[{"name": _OUTIL, "description": "Répondre avec les seuls documents du référentiel.",
+                "input_schema": _schema(docs)}],
         tool_choice={"type": "tool", "name": _OUTIL},
-        messages=[{"role": "user",
-                   "content": f"Documents du référentiel :\n{texte_docs}\n\nQuestion : {question}"}],
+        messages=[{"role": "user", "content": message}],
     )
     for bloc in reponse.content:
         if getattr(bloc, "type", None) == "tool_use" and bloc.name == _OUTIL:
             return bloc.input
-    raise ValueError("Claude n'a pas renvoyé de réponse structurée.")
+    raise ValueError("Le modèle n'a pas renvoyé de réponse structurée.")
 
 
-def repondre(question, *, lire_fn=lire, claude_fn=demander_claude):
+def repondre(question, *, lire_fn=lire, modele_fn=demander_modele):
     """Réponse et sources vérifiables : chaque source est un vrai document du graphe."""
     question = (question or "").strip()
     if not question:
@@ -117,7 +137,7 @@ def repondre(question, *, lire_fn=lire, claude_fn=demander_claude):
     docs = documents(lire_fn)
     if not docs:
         raise RuntimeError("Le référentiel du graphe est vide.")
-    resultat = claude_fn(question, docs)
+    resultat = modele_fn(question, docs)
     codes = [code for code in dict.fromkeys(resultat.get("codes") or []) if code in docs]
     return {
         "reponse": str(resultat.get("reponse", "")).strip(),

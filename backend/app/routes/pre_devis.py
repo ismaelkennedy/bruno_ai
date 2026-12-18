@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from backend.app import db
 from backend.app.agent import chiffrage
 from backend.app.agent.pre_devis import pre_devis as calculer_pre_devis
-from backend.app.rag.rag import lire_note_image
+from backend.app.rag.rag import lire_clients, lire_note_image
 from backend.app.rag.transcription import transcrire_audio as transcrire_audio_local
 from backend.app.schemas.pre_devis import (
     DemandePreDevis,
@@ -308,11 +308,20 @@ def lire_photo(image: UploadFile = File(...)):
 def transcrire_audio(audio: UploadFile = File(...)):
     contenu, suffixe = _lire_televersement(audio, FORMATS_AUDIO, TAILLE_MAX_AUDIO, "audio")
     try:
-        return {"note": transcrire_audio_local(contenu, suffixe)}
+        return {"note": transcrire_audio_local(contenu, suffixe, _noms_clients())}
     except ValueError as erreur:
         raise HTTPException(422, str(erreur)) from erreur
     except RuntimeError as erreur:
         raise HTTPException(503, str(erreur)) from erreur
+
+
+def _noms_clients():
+    """Les noms des clients aident Whisper à les écrire ; sans base, on transcrit quand même."""
+    try:
+        return [client["nom"] for client in lire_clients()]
+    except Exception:
+        logger.warning("Clients indisponibles pour la transcription", exc_info=True)
+        return []
 
 
 def valider_lignes(lignes_bruno, lignes_proposees):

@@ -23,6 +23,9 @@ services:
         sync: false
       - key: NEO4J_ACCES         # https : marche partout ; bolt aussi possible chez Render
         value: https
+      # Render ne peut pas faire tourner Ollama (pas de modèle local ni de GPU) :
+      # en ligne, le pré-devis et le référentiel utilisent Anthropic, avec une clé saisie
+      # dans Render. En local, LLM_PROVIDER=ollama : rien ne sort de la machine.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ANTHROPIC_MODEL
