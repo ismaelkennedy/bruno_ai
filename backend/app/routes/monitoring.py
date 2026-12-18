@@ -272,6 +272,13 @@ def _controle_whisper():
 def _controle_anthropic():
     debut = time.perf_counter()
     load_dotenv(db.RACINE / ".env")
+    if os.getenv("LLM_PROVIDER", "ollama").strip().lower() == "ollama":
+        return _controle(
+            "anthropic", "Questions au référentiel", "ok",
+            "Les questions au référentiel utilisent le modèle local Ollama (voir son contrôle) : "
+            "aucune demande n'est envoyée à Anthropic.",
+            debut,
+        )
     if not os.getenv("ANTHROPIC_API_KEY") or not os.getenv("ANTHROPIC_MODEL"):
         return _controle(
             "anthropic", "Questions au référentiel", "erreur",

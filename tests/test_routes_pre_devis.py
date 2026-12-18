@@ -217,8 +217,11 @@ def test_photo_refuse_un_format_non_pris_en_charge(client):
 
 
 def test_audio_est_transcrit_localement(client, monkeypatch):
+    recus = []
+    monkeypatch.setattr(routes, "lire_clients", lambda: [{"id": 1, "nom": "Mme Pasquier"}])
     monkeypatch.setattr(
-        routes, "transcrire_audio_local", lambda audio, suffixe: "Deux fenêtres PVC."
+        routes, "transcrire_audio_local",
+        lambda audio, suffixe, clients: recus.append(clients) or "Deux fenêtres PVC.",
     )
 
     reponse = client.post(
@@ -228,6 +231,20 @@ def test_audio_est_transcrit_localement(client, monkeypatch):
 
     assert reponse.status_code == 200
     assert reponse.json() == {"note": "Deux fenêtres PVC."}
+    assert recus == [["Mme Pasquier"]]  # les noms des clients aident Whisper
+
+
+def test_audio_transcrit_meme_sans_base(client, monkeypatch):
+    def base_coupee():
+        raise OSError("base injoignable")
+
+    monkeypatch.setattr(routes, "lire_clients", base_coupee)
+    monkeypatch.setattr(routes, "transcrire_audio_local", lambda audio, suffixe, clients: "Ok.")
+    reponse = client.post(
+        "/pre-devis/transcrire-audio",
+        files={"audio": ("note.webm", b"audio-test", "audio/webm")},
+    )
+    assert reponse.json() == {"note": "Ok."}
 
 
 def test_post_pre_devis_cle_claude_absente_message_clair(client, monkeypatch):
@@ -316,7 +333,7 @@ def test_documents_du_referentiel():
 def test_reponse_sources_vraies_seulement():
     claude = lambda question, docs: {"reponse": "TVA 5,5 % si Uw ≤ 1,4.",
                                      "codes": ["RGE-BAIE-02", "INVENTE-99", "RGE-BAIE-02"]}
-    resultat = repondre("TVA d'une baie alu ?", lire_fn=faux_graphe, claude_fn=claude)
+    resultat = repondre("TVA d'une baie alu ?", lire_fn=faux_graphe, modele_fn=claude)
     # Le code inventé est écarté, le doublon aussi ; l'extrait vient du graphe, pas de Claude
     assert [s["code"] for s in resultat["sources"]] == ["RGE-BAIE-02"]
     assert resultat["sources"][0]["extrait"].startswith("Règle RGE-BAIE-02")
@@ -328,3 +345,19 @@ def test_route_referentiel(client, monkeypatch):
     reponse = client.post("/referentiel/question", json={"question": "TVA baie ?"})
     assert reponse.status_code == 200 and reponse.json()["sources"][0]["code"] == "RGE-BAIE-02"
     assert client.post("/referentiel/question", json={"question": ""}).status_code == 422
+
+
+def test_referentiel_utilise_ollama_sans_cle_anthropic(monkeypatch):
+    import json as _json
+    from backend.app.rag import rag, referentiel
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5vl:7b")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    appels = []
+    monkeypatch.setattr(rag, "_appeler_ollama", lambda messages, schema=None: (
+        appels.append(schema) or _json.dumps({"reponse": "TVA 5,5 %.", "codes": ["RGE-BAIE-02"]})))
+
+    resultat = referentiel.repondre("TVA d'une baie alu ?", lire_fn=faux_graphe)
+
+    assert resultat["sources"][0]["code"] == "RGE-BAIE-02"
+    assert "RGE-BAIE-02" in appels[0]["properties"]["codes"]["items"]["enum"]
