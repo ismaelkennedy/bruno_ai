@@ -18,6 +18,15 @@ dependencies = [
     "uvicorn[standard]>=0.58.0",
 ]
 
+# Le code de l'API est dans src/backend : uv l'installe comme un paquet du projet,
+# ce qui permet « from backend.app... » partout (API, tests, scripts) sans réglage.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/backend"]
+
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
