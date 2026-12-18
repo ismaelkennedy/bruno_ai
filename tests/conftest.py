@@ -1,3 +1,4 @@
+"""Réglages communs à tous les tests (chargé automatiquement par pytest)."""
 import pytest
 
 

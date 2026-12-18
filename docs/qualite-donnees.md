@@ -135,7 +135,7 @@ Le nom des fichiers PDF ne correspond pas au client. Nous utilisons le nom écri
 ## Les tests
 
 ```
-pip install -r pipeline/requirements.txt
+pip install -r src/pipeline/requirements.txt
 python -m pytest
 ```
 
@@ -146,15 +146,15 @@ Les tests vérifient les règles de nettoyage, le refus des devis et des facture
 Le dossier `data/` n'est pas sur GitHub : il faut le demander à l'équipe et le placer à la racine du projet. L'adresse de la base se met dans un fichier `.env` (`DATABASE_URL`).
 
 ```
-pip install -r pipeline/requirements.txt
-python pipeline/referentiel.py
-python pipeline/devis.py
-python pipeline/devis_pdf.py
-python pipeline/tarifs.py
-python pipeline/planning.py
-python pipeline/compta.py
-python pipeline/factures.py
-python pipeline/load_sql.py
+pip install -r src/pipeline/requirements.txt
+python src/pipeline/referentiel.py
+python src/pipeline/devis.py
+python src/pipeline/devis_pdf.py
+python src/pipeline/tarifs.py
+python src/pipeline/planning.py
+python src/pipeline/compta.py
+python src/pipeline/factures.py
+python src/pipeline/load_sql.py
 ```
 
 Si un script signale un nom inconnu, il faut l'ajouter dans `data/correspondances.csv`.
