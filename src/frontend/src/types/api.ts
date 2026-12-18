@@ -163,6 +163,7 @@ export type StatutPreDevis = 'brouillon' | 'validé' | 'rejeté'
 
 export type PreDevis = {
   id: string
+  note: string | null
   client: string | null
   statut: StatutPreDevis
   age_batiment_annees: number | null
