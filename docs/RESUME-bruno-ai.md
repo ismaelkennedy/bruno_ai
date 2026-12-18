@@ -130,7 +130,7 @@ Front React │  API FastAPI        │─────▶│ PostgreSQL (Supabas
 
 - **Le Wi-Fi de l'école (« SMPR ») bloque les ports 5432 et 6543 (Supabase) et 7687 (Neo4j bolt)**, et intercepte le HTTPS. Le code n'y est pour rien.
 - **Solutions mises en place :**
-  - **Base locale Docker** : conteneur `bruno-db` (postgres:17), port 5433, copie exacte de Supabase. Lancement : `docker start bruno-db`, puis préfixer les commandes avec `DATABASE_URL=postgresql://postgres:bruno-local@localhost:5433/postgres`. Ce mot de passe n'est valable que pour la base Docker locale.
+  - **Base locale Docker (secours seulement)** : on travaille sur Supabase (adresse du `.env`). Le conteneur `bruno-db` (postgres:17, port 5433) n'est qu'une copie de secours pour un réseau qui bloque Supabase (Wi-Fi de l'école) : ce qui y est enregistré n'est pas dans Supabase. Lancement : `docker start bruno-db`, puis préfixer les commandes avec `DATABASE_URL=postgresql://postgres:bruno-local@localhost:5433/postgres`. Ce mot de passe n'est valable que pour la base Docker locale.
   - **Neo4j en HTTPS** : `NEO4J_ACCES=https` dans `.env` (port 443).
   - **`truststore`** : Python utilise les certificats du système. La vérification SSL reste active.
 - **Sur un autre PC ou un autre réseau**, si les ports sont ouverts, Supabase marche directement avec le `.env` normal.
