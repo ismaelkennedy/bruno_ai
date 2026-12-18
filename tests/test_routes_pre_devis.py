@@ -217,8 +217,11 @@ def test_photo_refuse_un_format_non_pris_en_charge(client):
 
 
 def test_audio_est_transcrit_localement(client, monkeypatch):
+    recus = []
+    monkeypatch.setattr(routes, "lire_clients", lambda: [{"id": 1, "nom": "Mme Pasquier"}])
     monkeypatch.setattr(
-        routes, "transcrire_audio_local", lambda audio, suffixe: "Deux fenêtres PVC."
+        routes, "transcrire_audio_local",
+        lambda audio, suffixe, clients: recus.append(clients) or "Deux fenêtres PVC.",
     )
 
     reponse = client.post(
@@ -228,6 +231,20 @@ def test_audio_est_transcrit_localement(client, monkeypatch):
 
     assert reponse.status_code == 200
     assert reponse.json() == {"note": "Deux fenêtres PVC."}
+    assert recus == [["Mme Pasquier"]]  # les noms des clients aident Whisper
+
+
+def test_audio_transcrit_meme_sans_base(client, monkeypatch):
+    def base_coupee():
+        raise OSError("base injoignable")
+
+    monkeypatch.setattr(routes, "lire_clients", base_coupee)
+    monkeypatch.setattr(routes, "transcrire_audio_local", lambda audio, suffixe, clients: "Ok.")
+    reponse = client.post(
+        "/pre-devis/transcrire-audio",
+        files={"audio": ("note.webm", b"audio-test", "audio/webm")},
+    )
+    assert reponse.json() == {"note": "Ok."}
 
 
 def test_post_pre_devis_cle_claude_absente_message_clair(client, monkeypatch):

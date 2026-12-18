@@ -10,6 +10,7 @@ Ordre des étapes :
    puis les totaux HT, TVA par taux et TTC sont calculés.
 """
 import json
+import re
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -61,7 +62,7 @@ def _ajouter_question(questions, question):
         questions.append(question)
 
 
-def _normaliser_selections(selections, ouvrages, questions):
+def _normaliser_selections(selections, ouvrages, questions, recap=None):
     """Regroupe les doublons et reprend la quantité de la note si elle y est écrite une seule fois."""
     regroupees = {}
     doublons = set()
@@ -73,19 +74,40 @@ def _normaliser_selections(selections, ouvrages, questions):
         else:
             regroupees[code] = [tarif, quantite]
 
-    for code in sorted(doublons):
-        _ajouter_question(
-            questions,
-            f"Le modèle a répété le produit {code} : les lignes identiques ont été regroupées.",
-        )
-
+    recap_applique = set()
     codes_par_type = defaultdict(set)
     for code, (tarif, _) in regroupees.items():
         type_produit = type_ouvrage(tarif["designation"])
         if type_produit:
             codes_par_type[type_produit].add(code)
 
+    # Le récapitulatif (« je répète : … ») fait foi : il corrige aussi un modèle qui a lu
+    # deux fois les produits (une fois dans la note, une fois dans le récapitulatif)
+    for type_produit, lu in (recap or {}).items():
+        codes = codes_par_type.get(type_produit, set())
+        if type(lu.get("quantite")) is not int or not lu.get("sure") or len(codes) != 1:
+            continue
+        code = next(iter(codes))
+        if regroupees[code][1] != lu["quantite"]:
+            _ajouter_question(
+                questions,
+                f"{code} : {lu['quantite']} retenu(s) d'après le récapitulatif de la note "
+                f"(« {lu['extraits'][0]} ») ; le modèle en comptait {regroupees[code][1]}.",
+            )
+            regroupees[code][1] = lu["quantite"]
+        recap_applique.add(type_produit)
+
+    # Doublons non tranchés par le récapitulatif : Bruno doit le savoir
+    for code in sorted(doublons):
+        if type_ouvrage(regroupees[code][0]["designation"]) not in recap_applique:
+            _ajouter_question(
+                questions,
+                f"Le modèle a répété le produit {code} : les lignes identiques ont été regroupées.",
+            )
+
     for type_produit, ouvrage in ouvrages.items():
+        if type_produit in recap_applique:
+            continue
         quantite_note = ouvrage.get("quantite")
         codes = codes_par_type.get(type_produit, set())
         # Une quantité citée plusieurs fois (corrections, rappels) n'écrase jamais le modèle
@@ -170,6 +192,7 @@ def pre_devis(
     ):
         raise ValueError("Les questions du modèle sont invalides.")
     questions = [question.strip() for question in questions]
+    questions_du_modele = set(questions)
 
     demandes = info.get("lignes")
     if not isinstance(demandes, list):
@@ -215,7 +238,7 @@ def pre_devis(
             continue
         selections.append((tarif, quantite))
 
-    selections = _normaliser_selections(selections, faits["ouvrages"], questions)
+    selections = _normaliser_selections(selections, faits["ouvrages"], questions, faits.get("recapitulatif"))
     refs_referentiel = {
         tarif["ref_referentiel"]
         for tarif, _ in selections
@@ -286,6 +309,7 @@ def pre_devis(
 
     # 3. Comparer Claude et les regex
     age, usage = _comparer_age_et_usage(age, usage, faits, questions)
+    _retirer_questions_deja_resolues(questions, questions_du_modele, age, faits)
     _comparer_quantites(lignes, faits, questions)
     _questions_du_chantier(faits, questions)
 
@@ -313,7 +337,10 @@ def pre_devis(
             "Pose estimée avec les temps du référentiel : à ajuster si besoin.",
         )
 
-    if client["candidats"]:
+    if client["candidats"] and client["nom"]:
+        _ajouter_question(questions, f"Client « {client['nom']} » inconnu : s'agit-il de "
+                                     + " ou de ".join(client["candidats"]) + " ?")
+    elif client["candidats"]:
         _ajouter_question(questions, "Plusieurs clients possibles : "
                                      + ", ".join(client["candidats"]) + ". Lequel ?")
     elif client["nom"] and not client["connu"]:
@@ -423,6 +450,25 @@ def _comparer_age_et_usage(age, usage, faits, questions):
     return age, usage
 
 
+_QUESTION_AGE = re.compile(r"\b(?:âge|age|année|annee)\b", re.IGNORECASE)
+_QUESTION_QUANTITE = re.compile(r"quantit|combien", re.IGNORECASE)
+_QUESTION_USAGE = re.compile(r"\busage\b|logement ou (?:un )?local", re.IGNORECASE)
+
+
+def _retirer_questions_deja_resolues(questions, questions_du_modele, age, faits):
+    """Le modèle redemande parfois l'âge, l'usage ou une quantité que la note donne déjà :
+    inutile pour Bruno. Seules les questions du modèle sont retirées, jamais celles du code."""
+    usage_lu = faits.get("usage") in {"logement", "local"}
+    recap_sur = {t for t, lu in faits.get("recapitulatif", {}).items() if lu.get("sure")}
+
+    def deja_resolue(q):
+        return ((age is not None and _QUESTION_AGE.search(q))
+                or (usage_lu and _QUESTION_USAGE.search(q))
+                or (_QUESTION_QUANTITE.search(q) and type_ouvrage(q) in recap_sur))
+
+    questions[:] = [q for q in questions if q not in questions_du_modele or not deja_resolue(q)]
+
+
 def _comparer_quantites(lignes, faits, questions):
     """Chaque quantité écrite dans la note doit se retrouver dans le brouillon."""
     au_brouillon = defaultdict(int)
@@ -432,6 +478,9 @@ def _comparer_quantites(lignes, faits, questions):
 
     for type_, lu in faits["ouvrages"].items():
         nom = type_.replace("_", " ")
+        recap = faits.get("recapitulatif", {}).get(type_)
+        if recap and recap.get("sure") and recap["quantite"] == au_brouillon.get(type_):
+            continue  # le récapitulatif de la note a tranché
         if type_ not in au_brouillon:
             _ajouter_question(
                 questions,

@@ -157,3 +157,19 @@ def test_materiau_lu_avec_son_ouvrage():
     assert lus["fenetre"] == ["bois", "pvc"]  # « alu » est cité pour la baie et la porte, pas les fenêtres
     assert lus["baie"] == ["alu"] and lus["porte_entree"] == ["alu"] and lus["porte_fenetre"] == ["pvc"]
     assert materiaux_par_ouvrage("cuisine : fenetre 2v")["fenetre"] == ["non précisé"]
+
+
+def test_recapitulatif_lu_a_part():
+    from backend.app.agent.extraction import recapitulatif
+    r = recapitulatif("4 fenêtres, non 3. je répète : 3 fenêtres PVC, 1 porte-fenêtre, 3 volets roulants")
+    assert (r["fenetre"]["quantite"], r["porte_fenetre"]["quantite"], r["volet_roulant"]["quantite"]) == (3, 1, 3)
+    assert all(v["sure"] for v in r.values())
+    assert recapitulatif("3 fenêtres pvc") == {}
+
+
+def test_client_mal_ecrit_propose_le_client_proche():
+    from backend.app.agent.extraction import client
+    clients = [{"id": 1, "nom": "Mme Pasquier"}, {"id": 2, "nom": "M. Hamon"}]
+    trouve = client("Visite chez Madame Paspier, appartement 3e étage.", clients)
+    assert trouve == {"id": None, "nom": "Paspier", "connu": False, "candidats": ["Mme Pasquier"]}
+    assert client("Visite chez M. Durand.", clients)["candidats"] == []
