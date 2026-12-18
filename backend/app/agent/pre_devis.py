@@ -311,6 +311,12 @@ def pre_devis(
         })
         produits_ref.append(lien_regles or None)
 
+    if not lignes and not faits["ouvrages"]:
+        raise ValueError(
+            "Aucun produit du catalogue n'a été reconnu dans la note. Précisez les ouvrages "
+            "(fenêtre, porte-fenêtre, baie, porte d'entrée, volet) ou ajoutez le produit à vos tarifs."
+        )
+
     if rapproches:
         _ajouter_question(
             questions,
@@ -469,12 +475,11 @@ _QUESTION_USAGE = re.compile(r"\busage\b|logement ou (?:un )?local", re.IGNORECA
 def _retirer_questions_deja_resolues(questions, questions_du_modele, age, faits):
     """Le modèle redemande parfois l'âge, l'usage ou une quantité que la note donne déjà :
     inutile pour Bruno. Seules les questions du modèle sont retirées, jamais celles du code."""
-    usage_lu = faits.get("usage") in {"logement", "local"}
     recap_sur = {t for t, lu in faits.get("recapitulatif", {}).items() if lu.get("sure")}
 
     def deja_resolue(q):
-        return ((age is not None and _QUESTION_AGE.search(q))
-                or (usage_lu and _QUESTION_USAGE.search(q))
+        # L'âge et l'usage sont lus, comparés et demandés par le code : jamais deux fois la même question
+        return (_QUESTION_AGE.search(q) or _QUESTION_USAGE.search(q)
                 or (_QUESTION_QUANTITE.search(q) and type_ouvrage(q) in recap_sur))
 
     questions[:] = [q for q in questions if q not in questions_du_modele or not deja_resolue(q)]
@@ -492,6 +497,9 @@ def _comparer_quantites(lignes, faits, questions):
         recap = faits.get("recapitulatif", {}).get(type_)
         if recap and recap.get("sure") and recap["quantite"] == au_brouillon.get(type_):
             continue  # le récapitulatif de la note a tranché
+        if recap and recap.get("par_materiau") \
+                and sum(recap["par_materiau"].values()) == au_brouillon.get(type_):
+            continue  # « 4 fen pvc, 1 fen bois » : tranché matériau par matériau
         if type_ not in au_brouillon:
             _ajouter_question(
                 questions,
