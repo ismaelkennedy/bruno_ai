@@ -87,6 +87,9 @@ Pour Bruno, la réponse dépend souvent de plusieurs éléments liés. Par exemp
 
 ### Ce que contient le graphe
 
+Les nombres ci-dessous décrivent le jeu de données de démonstration ; ils ne sont pas un relevé de
+la base en ligne. Pour vérifier l'état actuel, utilise la page `/monitoring`.
+
 La source du référentiel est PostgreSQL, dans les tables `produits`, `categories`, `regles`, `liens_regles` et `accords`. Neo4j en est une copie, faite par `src/pipeline/load_graphe.py`. Une correction se fait donc dans les données de départ, jamais directement dans Neo4j. Les règles de TVA sont donc des données que l'on peut consulter, et non du texte caché dans un prompt.
 
 ```mermaid
@@ -231,9 +234,12 @@ Si Ollama échoue ou est trop lent, Groq prend le relais, quand une clé Groq es
 
 ## Lancer le backend
 
-Il faut Python 3.12 ou plus et [uv](https://docs.astral.sh/uv/). Les commandes se lancent à la racine du projet.
+Pour le démarrage complet sous Windows, suis le
+[guide de lancement du README](../README.md#lancer-le-projet-en-local-windows). Les étapes ci-dessous
+résument ce dont l'API a besoin.
 
-1. Copier `.env.example` vers `.env` et le remplir. Ce fichier contient des mots de passe : il ne va jamais sur GitHub.
+Il faut Python 3.12 ou plus, [uv](https://docs.astral.sh/uv/) et, dans `.env` à la racine, les accès
+aux bases. Ne remplace pas un `.env` déjà configuré et ne le partage jamais.
 
 | Variable | Utilité |
 |---|---|
@@ -246,7 +252,9 @@ Il faut Python 3.12 ou plus et [uv](https://docs.astral.sh/uv/). Les commandes s
 | `WHISPER_MODEL` | Taille du modèle vocal |
 | `FRONT_ORIGINS` | Adresses du front autorisées |
 
-Neo4j est hébergé en ligne par Neo4j Aura : il n'y a rien à installer, il suffit de ses identifiants. Ollama s'installe sur le PC. Son modèle se télécharge avec `ollama pull qwen2.5vl:7b`.
+Neo4j est hébergé en ligne par Neo4j Aura : il n'y a rien à installer, il suffit de ses identifiants.
+Ollama est facultatif. Pour l'utiliser sur le PC, installe-le puis télécharge son modèle avec
+`ollama pull qwen2.5vl:7b`.
 
 2. Installer les dépendances :
 
@@ -254,7 +262,8 @@ Neo4j est hébergé en ligne par Neo4j Aura : il n'y a rien à installer, il suf
 uv sync
 ```
 
-3. Si la base est vide, préparer les données en suivant [qualite-donnees.md](qualite-donnees.md).
+3. Si la base est vide, préparer puis charger les fichiers en suivant
+   [qualite-donnees.md](qualite-donnees.md). L'API ne charge pas automatiquement les données source.
 
 4. Charger le graphe, si Neo4j est vide ou si le référentiel a changé :
 
