@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from backend.app.agent import chiffrage, tva
 from backend.app.agent.extraction import client as trouver_client
-from backend.app.agent.extraction import extraire, type_ouvrage
+from backend.app.agent.extraction import extraire, materiau, type_ouvrage
 from backend.app.rag.rag import demander, lire, lire_clients, lire_forfait_pose, lire_tarifs
 
 # Les majorations de pose déclenchées par les contraintes du chantier (étage sans ascenseur…)
@@ -62,7 +62,7 @@ def _ajouter_question(questions, question):
 
 
 def _normaliser_selections(selections, ouvrages, questions):
-    """Regroupe les doublons et reprend une quantité explicitement lue si le produit est unique."""
+    """Regroupe les doublons et reprend la quantité de la note si elle y est écrite une seule fois."""
     regroupees = {}
     doublons = set()
     for tarif, quantite in selections:
@@ -88,7 +88,8 @@ def _normaliser_selections(selections, ouvrages, questions):
     for type_produit, ouvrage in ouvrages.items():
         quantite_note = ouvrage.get("quantite")
         codes = codes_par_type.get(type_produit, set())
-        if type(quantite_note) is not int or len(codes) != 1:
+        # Une quantité citée plusieurs fois (corrections, rappels) n'écrase jamais le modèle
+        if type(quantite_note) is not int or not ouvrage.get("sure") or len(codes) != 1:
             continue
 
         code = next(iter(codes))
@@ -198,6 +199,18 @@ def pre_devis(
                 questions,
                 f"Le modèle propose {tarif['designation']}, mais ce type d'ouvrage "
                 "n'est pas cité dans la note. Confirmer son ajout.",
+            )
+            continue
+        # Le matériau doit aussi être celui de la note : « fenêtre alu » refusée si la note
+        # ne parle que de fenêtres PVC et bois (même si « alu » y figure pour la baie)
+        cites = faits["materiaux_par_ouvrage"].get(type_produit, [])
+        matiere = materiau(tarif["designation"])
+        if matiere and cites and "non précisé" not in cites and matiere not in cites:
+            _ajouter_question(
+                questions,
+                f"Le modèle propose {quantite} × {tarif['designation']}, mais la note ne cite "
+                f"pas de {type_produit.replace('_', ' ')} en {matiere} (cités : {', '.join(cites)}). "
+                "Ligne écartée : à vérifier.",
             )
             continue
         selections.append((tarif, quantite))
@@ -380,7 +393,8 @@ def _comparer_age_et_usage(age, usage, faits, questions):
     """L'âge et l'usage lus par les regex sont sûrs : ils complètent ou contredisent Claude."""
     age_lu = faits.get("age_batiment_annees")
     if age_lu is not None:
-        if age is not None and age != age_lu:
+        # Un modèle qui renvoie l'année (1965) au lieu de l'âge n'est pas un vrai désaccord
+        if age is not None and age != age_lu and age != faits.get("annee_construction"):
             _ajouter_question(
                 questions,
                 f"Âge du bâtiment : la note indique {faits['annee_construction']} "
@@ -422,6 +436,13 @@ def _comparer_quantites(lignes, faits, questions):
             _ajouter_question(
                 questions,
                 f"La note cite : {nom} (« {lu['extraits'][0]} »), absent du brouillon. À ajouter ?",
+            )
+        elif len(lu.get("nombres", [])) > 1:
+            passages = ", ".join(f"« {e} »" for e in lu["extraits"][:4])
+            _ajouter_question(
+                questions,
+                f"La note donne plusieurs quantités de {nom} ({passages}) : "
+                f"le brouillon en retient {au_brouillon[type_]}. Confirmer.",
             )
         elif lu["quantite"] is not None and lu["quantite"] != au_brouillon[type_]:
             _ajouter_question(
