@@ -15,8 +15,8 @@ class DemandePreDevis(BaseModel):
 class LignePreDevis(BaseModel):
     model_config = ConfigDict(extra="allow")
 
-    ref: str
-    designation: str
+    ref: str = Field(min_length=1)
+    designation: str = Field(min_length=1)
     quantite: int
     prix_unitaire_ht: float
     total_ht: float
@@ -35,6 +35,7 @@ class PreDevis(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     id: str
+    note: str | None = None
     client: str | None
     statut: Statut
     age_batiment_annees: int | None
@@ -47,8 +48,8 @@ class LigneDecidee(BaseModel):
     """Une ligne telle que Bruno l'a relue : il peut changer la quantité, le prix et la TVA."""
     model_config = ConfigDict(extra="ignore")
 
-    ref: str
-    designation: str
+    ref: str = Field(min_length=1)
+    designation: str = Field(min_length=1)
     quantite: int = Field(ge=1)
     prix_unitaire_ht: float = Field(ge=0)
     tva: TauxTva | None

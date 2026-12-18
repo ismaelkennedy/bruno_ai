@@ -170,7 +170,7 @@ Quand l'API est lancée, la documentation complète est sur `/docs`.
 | `GET /pre-devis/{id}` | Rouvre un pré-devis |
 | `POST /pre-devis` | Crée un pré-devis à partir d'une note |
 | `POST /pre-devis/progression` | Même chose, en envoyant les étapes au fur et à mesure (SSE) |
-| `PATCH /pre-devis/{id}` | Enregistre les corrections d'un brouillon |
+| `PATCH /pre-devis/{id}` | Enregistre les corrections d'un brouillon, y compris une ligne `MANUEL-*` |
 | `POST /pre-devis/{id}/decision` | Valide ou rejette le pré-devis |
 | `POST /pre-devis/lire-photo` | Transforme la photo d'une note en texte |
 | `POST /pre-devis/transcrire-audio` | Transforme un enregistrement en texte |

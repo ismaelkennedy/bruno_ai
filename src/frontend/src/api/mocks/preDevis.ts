@@ -84,7 +84,7 @@ const ligne = (
 
 const base = { prix_approximatif: false, prix_a_verifier: false, lien_referentiel: 'même type' }
 
-const gaudin: Omit<PreDevis, 'id'> = {
+const gaudin: Omit<PreDevis, 'id' | 'note'> = {
   client: 'Gaudin',
   statut: 'brouillon',
   age_batiment_annees: 48,
@@ -127,7 +127,7 @@ const gaudin: Omit<PreDevis, 'id'> = {
   questions: ['Accès étroit signalé : faut-il prévoir une majoration du temps de pose ?'],
 }
 
-const pasquier: Omit<PreDevis, 'id'> = {
+const pasquier: Omit<PreDevis, 'id' | 'note'> = {
   client: 'Pasquier',
   statut: 'brouillon',
   age_batiment_annees: null,
@@ -153,7 +153,7 @@ const pasquier: Omit<PreDevis, 'id'> = {
   ],
 }
 
-const tilleuls: Omit<PreDevis, 'id'> = {
+const tilleuls: Omit<PreDevis, 'id' | 'note'> = {
   client: 'SCI Les Tilleuls',
   statut: 'brouillon',
   age_batiment_annees: 35,
@@ -209,7 +209,7 @@ const tilleuls: Omit<PreDevis, 'id'> = {
   ],
 }
 
-const rouxel: Omit<PreDevis, 'id'> = {
+const rouxel: Omit<PreDevis, 'id' | 'note'> = {
   client: 'Rouxel',
   statut: 'brouillon',
   age_batiment_annees: null,
@@ -238,7 +238,7 @@ const rouxel: Omit<PreDevis, 'id'> = {
   ],
 }
 
-const inconnu: Omit<PreDevis, 'id'> = {
+const inconnu: Omit<PreDevis, 'id' | 'note'> = {
   client: null,
   statut: 'brouillon',
   age_batiment_annees: null,
@@ -261,7 +261,11 @@ export function preDevisMock(note: string): PreDevis {
         : n.includes('rouxel')
           ? rouxel
           : inconnu
-  return { id: `PD-${Date.now().toString().slice(-5)}`, ...structuredClone(modele) }
+  return {
+    id: `PD-${Date.now().toString().slice(-5)}`,
+    note,
+    ...structuredClone(modele),
+  }
 }
 
 /** Démo : texte renvoyé quand Bruno envoie une photo (la vraie lecture se fera côté serveur). */
