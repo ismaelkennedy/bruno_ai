@@ -8,7 +8,9 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 }
 
 const styles = {
-  principal: 'bg-brand text-ink hover:brightness-95', // texte sombre sur orange : contraste 5,8
+  // texte sombre sur orange : contraste 5,8 ; léger dégradé et ombre colorée, comme la maquette
+  principal:
+    'bg-linear-to-b from-[#ff9a3d] to-brand text-ink shadow-[0_4px_12px_rgb(242_124_0/0.3)] hover:brightness-105',
   secondaire: 'border border-line bg-white text-ink hover:bg-surface',
   danger: 'border border-danger/30 bg-white text-danger hover:bg-danger/5',
 }
@@ -25,7 +27,7 @@ export function Button({
     <button
       type="button"
       disabled={disabled || chargement}
-      className={`inline-flex items-center justify-center gap-2 rounded-sm px-4 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variante]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variante]} ${className}`}
       {...props}
     >
       {chargement && <Spinner />}
@@ -34,7 +36,7 @@ export function Button({
   )
 }
 
-/** Titre de page : grand titre, sous-titre, trait orange. */
+/** Titre de page : titre, sous-titre et actions à droite. */
 export function TitrePage({
   titre,
   children,
@@ -47,9 +49,8 @@ export function TitrePage({
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-3xl font-extrabold tracking-tight">{titre}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{titre}</h1>
         {children && <p className="mt-1 text-muted">{children}</p>}
-        <span aria-hidden="true" className="mt-3 block h-1 w-12 bg-brand" />
       </div>
       {action}
     </div>
@@ -70,15 +71,13 @@ export function Card({
   className?: string
 }) {
   return (
-    <section id={id} className={`rounded-md border border-line bg-white p-5 ${className}`}>
+    <section
+      id={id}
+      className={`rounded-xl border border-line/60 bg-white p-5 shadow-carte ${className}`}
+    >
       {(titre || action) && (
-        <header className="mb-4 flex items-center justify-between gap-3 border-b border-line pb-3">
-          {titre && (
-            <h2 className="flex items-center gap-2 text-sm font-bold tracking-[0.08em] uppercase">
-              <span aria-hidden="true" className="size-2 shrink-0 bg-brand" />
-              {titre}
-            </h2>
-          )}
+        <header className="mb-4 flex items-center justify-between gap-3">
+          {titre && <h2 className="flex items-center gap-2 font-semibold">{titre}</h2>}
           {action}
         </header>
       )}
@@ -88,8 +87,8 @@ export function Card({
 }
 
 const tons = {
-  neutre: 'border-line bg-surface text-muted',
-  marque: 'border-brand bg-white text-brand-strong',
+  neutre: 'border-transparent bg-surface text-muted',
+  marque: 'border-brand/40 bg-brand-soft text-brand-strong',
   succes: 'border-success/30 bg-success/10 text-success',
   attention: 'border-warning/30 bg-warning/10 text-warning',
   danger: 'border-danger/30 bg-danger/10 text-danger',
@@ -100,7 +99,7 @@ export type Ton = keyof typeof tons
 export function Badge({ ton = 'neutre', children }: { ton?: Ton; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center rounded-xs border px-1.5 py-0.5 font-mono text-[11px] font-bold tracking-wide whitespace-nowrap uppercase ${tons[ton]}`}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${tons[ton]}`}
     >
       {children}
     </span>
@@ -126,7 +125,7 @@ export function Chargement({ texte = 'Chargement…' }: { texte?: string }) {
 
 export function Erreur({ message }: { message: string }) {
   return (
-    <p role="alert" className="rounded-md border border-danger/30 bg-danger/5 p-4 text-danger">
+    <p role="alert" className="rounded-xl border border-danger/30 bg-danger/5 p-4 text-danger">
       {message}
     </p>
   )

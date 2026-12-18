@@ -52,7 +52,7 @@ function Item({
   return (
     <li className="flex items-start justify-between gap-3 py-2">
       {lien ? (
-        <Link to={lien} className="hover:text-brand">
+        <Link to={lien} className="hover:text-brand-strong">
           <p className="font-bold">{titre}</p>
           <p className="text-muted">{detail}</p>
         </Link>

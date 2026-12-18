@@ -30,20 +30,45 @@
 
   /* Typographie : DM Sans (police variable, servie par notre site via @fontsource) */
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
-  /* Codes, repères et numéros : police à chasse fixe du système, comme sur un plan */
+  /* Codes et numéros (tampon du pré-devis) : police à chasse fixe du système */
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Identité « atelier sombre » : en-tête et pied couleur encre, contenu sur fond clair,
-     angles droits partout (les arrondis de Tailwind ramenés à presque rien ; rounded-full reste rond). */
-  --radius-xs: 0px;
-  --radius-sm: 1px;
-  --radius-md: 2px;
-  --radius-lg: 2px;
+  /* Style « tableau de bord clair » : fond gris très clair, cartes blanches très arrondies,
+     ombres douces. Les arrondis de Tailwind sont agrandis : tout le site s'adoucit d'un coup. */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
+  --shadow-carte: 0 1px 2px rgb(34 34 33 / 0.04), 0 4px 16px rgb(34 34 33 / 0.04);
+  --shadow-flotte: 0 12px 32px rgb(34 34 33 / 0.12);
 
   /* Animations du panneau « À faire » (classes animate-glisser et animate-monter).
      Utilisées avec motion-safe: pour respecter le réglage « réduire les animations ». */
   --animate-glisser: glisser 300ms ease-out;
   --animate-monter: monter 250ms ease-out;
+  --animate-apparaitre: apparaitre 160ms ease-out;
+  --animate-tiroir: tiroir 250ms ease-out;
+
+  @keyframes tiroir {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes apparaitre {
+    from {
+      transform: translateY(-4px) scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
   /* Tampon « Validé par Bruno » qui s'abat sur le pré-devis */
   --animate-tamponner: tamponner 350ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 
@@ -92,24 +117,11 @@
   }
 }
 
-/* Filet « mètre ruban » en haut du site : orange, avec graduations tous les 8 px
-   et un grand trait tous les 40 px. */
-@utility metre {
-  height: 12px;
-  background-color: var(--color-brand);
-  background-image:
-    repeating-linear-gradient(90deg, var(--color-ink) 0 1px, transparent 1px 40px),
-    repeating-linear-gradient(90deg, rgb(34 34 33 / 0.55) 0 1px, transparent 1px 8px);
-  background-size:
-    100% 70%,
-    100% 40%;
-  background-repeat: no-repeat;
-}
-
 /* Tampon encreur (pré-devis) : double cadre, majuscules espacées, légèrement penché */
 @utility tampon {
   display: inline-block;
   border: 3px solid currentColor;
+  border-radius: 0.375rem;
   outline: 1px solid currentColor;
   outline-offset: 3px;
   padding: 0.25rem 0.75rem;
