@@ -9,6 +9,10 @@ L'outil ne décide jamais seul d'un prix ou d'un taux de TVA incertain : il pose
 
 Projet réalisé pendant le hackathon HETIC MD5 par Melissa, Rim, Kennedy et Elyas.
 
+## Tester l'outil
+
+[Ouvrir le Copilote de Bruno](https://brunoai-five.vercel.app/)
+
 ## Architecture
 
 ```
