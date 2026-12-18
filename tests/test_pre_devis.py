@@ -66,10 +66,50 @@ def test_brouillon_utilise_le_tarif_de_bruno_et_ne_devine_pas_la_tva():
     # Le graphe ne donne aucune règle de taux : la TVA n'est pas inventée
     assert ligne["tva"] is None
     assert ligne["total_ttc"] is None
-    assert "introuvable dans le graphe" in ligne["tva_raison"]
+    assert "âge du bâtiment inconnu" in ligne["tva_raison"].lower()
     assert ligne["regles_candidates"][0]["code"] == "TVA-TEST"
     assert any("TVA de BAIE-ALU-240" in question for question in resultat["questions"])
     assert resultat["totaux"]["total_ttc"] is None
+
+
+def test_modele_recoit_la_note_originale_sans_faits_reformules():
+    note = "Une fenêtre PVC à deux vantaux dans un appartement."
+    notes_recues = []
+    resultat_modele = demande(
+        age_batiment_annees=None,
+        lignes=[{"produit": "FEN-PVC-2V", "quantite": 1}],
+    )
+    tarif_fenetre = tarif(produit="FEN-PVC-2V", designation="Fenêtre PVC 2 vantaux")
+
+    pre_devis(
+        note,
+        demander_fn=lambda texte, catalogue: notes_recues.append(texte) or resultat_modele,
+        tarifs_fn=lambda: [tarif_fenetre],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert notes_recues == [note]
+
+
+def test_un_produit_non_cite_est_ecarte_et_demande_confirmation():
+    resultat = pre_devis(
+        "Une fenêtre PVC à deux vantaux.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None,
+            lignes=[
+                {"produit": "FEN-PVC-2V", "quantite": 1},
+                {"produit": "PF-PVC", "quantite": 2},
+            ],
+        )),
+        tarifs_fn=lambda: [
+            tarif(produit="FEN-PVC-2V", designation="Fenêtre PVC 2 vantaux"),
+            tarif(produit="PF-PVC", designation="Porte-fenêtre PVC"),
+        ],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert [ligne["ref"] for ligne in resultat["lignes"]] == ["FEN-PVC-2V"]
+    assert any("n'est pas cité dans la note" in q for q in resultat["questions"])
 
 
 def test_signale_les_etapes_reelles_du_calcul():
@@ -168,9 +208,12 @@ def test_pasquier_majoration_du_graphe_et_quantite_contredite():
         lire_fn=faux_graphe,
     )
 
-    # Claude a reçu les informations sûres lues par les regex
+    # Le modèle reçoit la note seule; les faits sûrs restent vérifiés après son choix.
     note_envoyee = claude.call_args.args[0]
-    assert "Étage : 3." in note_envoyee and "Sans ascenseur." in note_envoyee
+    assert note_envoyee == (
+        "Pasquier - appart 3e étage SANS ascenseur !!\n"
+        "4 fenêtres pvc 2v, dont 1 cintrée (?? demander kpro)"
+    )
     # La majoration vient du graphe, avec son code de règle
     assert resultat["majorations"] == [{**MAJORATION_ACCES, "montant_ht": None}]
     assert resultat["chantier"]["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]
@@ -229,6 +272,20 @@ def test_age_lu_dans_la_note_complete_claude():
     assert resultat["age_batiment_annees"] >= 48
     assert not any("Quel âge" in q for q in resultat["questions"])
     assert resultat["majorations"] == []
+
+
+def test_age_absent_de_la_note_ne_peut_pas_etre_invente_par_le_modele():
+    resultat = pre_devis(
+        "Appartement. Une baie coulissante alu 240.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=0,
+            lignes=[{"produit": "BAIE-ALU-240", "quantite": 1}],
+        )),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert resultat["age_batiment_annees"] is None
 
 
 def test_tilleuls_tva_mixte_et_ouvrage_oublie():
@@ -308,6 +365,20 @@ def test_local_commercial_au_taux_normal():
     assert resultat["lignes"][0]["tva"] == 20.0
     assert resultat["lignes"][0]["source_tva"] == "TVA-NEUF-AGENC-06"
     assert not any("attestation" in q for q in resultat["questions"])
+
+
+def test_usage_extrait_de_la_note_prevale_sur_le_modele():
+    resultat = pre_devis(
+        "Appartement, 3 VR élec.",
+        demander_fn=Mock(return_value=demande(
+            usage="local", lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+
+    assert resultat["usage"] == "logement"
+    assert resultat["lignes"][0]["tva"] != 20.0
+    assert any("Le brouillon retient logement" in q for q in resultat["questions"])
 
 
 def test_majoration_etage_chiffree_en_euros():

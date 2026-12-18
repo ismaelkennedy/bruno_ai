@@ -1,0 +1,13 @@
+Vocabulaire courant de notes de chantier en menuiserie.
+Logement et chantier : client, devis, visite, maison, appartement, immeuble, logement,
+local commercial, étage, sans ascenseur, accès difficile, accès étroit, jardin.
+Ouvrages : fenêtre, fenêtre cintrée, baie, baie coulissante, porte-fenêtre,
+porte d'entrée, volet roulant, volet battant.
+Matériaux et finitions : PVC, aluminium, alu, bois, blanc, gris, anthracite,
+couleur RAL, motorisation électrique.
+Éléments et travaux : un vantail, deux vantaux, dormant, ouvrant, vitrage,
+double vitrage, fourniture, pose, remplacement, dépose, dépose totale,
+pose en rénovation.
+Précisions de chantier : quantité, dimensions, largeur, hauteur, délai, budget,
+TVA réduite, usage mixte, facturation.
+Les quantités, dimensions, unités et négations prononcées sont importantes.

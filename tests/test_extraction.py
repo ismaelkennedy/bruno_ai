@@ -85,6 +85,16 @@ def test_nombres_en_lettres():
     assert quantites("deux baies coulissantes")["baie"]["quantite"] == 2
 
 
+def test_une_repetition_de_recapitulatif_ne_double_pas_les_quantites():
+    resultat = quantites(
+        "4 fenêtres PVC et 3 volets roulants. "
+        "Je répète : 3 volets roulants, pas 3 fenêtres."
+    )
+
+    assert resultat["fenetre"]["quantite"] == 4
+    assert resultat["volet_roulant"]["quantite"] == 3
+
+
 def test_depose_totale_declenche_la_contrainte():
     assert extraire("Dépose totale de l'ancien dormant", AUJOURD_HUI)["contraintes"] == ["DEPOSE_TOTALE"]
 

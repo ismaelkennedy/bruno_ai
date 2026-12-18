@@ -70,7 +70,9 @@ def quantites(note):
 
     « 3 VR élec » -> volet_roulant : 3 ; « baie 240 alu » -> baie : quantité inconnue (None).
     """
-    texte, resultat = note, {}
+    repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
+    texte = note[:repetition.start()] if repetition else note
+    resultat = {}
     for type_ouvrage, motif in OUVRAGES.items():
         avec_nombre = re.compile(rf"\b{NOMBRE}\s+(?:x\s*)?(?:{motif})", re.IGNORECASE)
         for m in avec_nombre.finditer(texte):

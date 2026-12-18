@@ -5,6 +5,13 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+CONTEXTE_TRANSCRIPTION = (
+    Path(__file__).with_name("transcription_prompt.txt")
+    .read_text(encoding="utf-8")
+    .strip()
+)
+
+
 @cache
 def _charger_modele(nom):
     from faster_whisper import WhisperModel
@@ -24,7 +31,12 @@ def transcrire_audio(audio, suffix=".webm"):
             chemin = Path(fichier.name)
 
         modele = _charger_modele(os.getenv("WHISPER_MODEL", "small"))
-        segments, _ = modele.transcribe(str(chemin), language="fr", vad_filter=True)
+        segments, _ = modele.transcribe(
+            str(chemin),
+            language="fr",
+            vad_filter=True,
+            initial_prompt=CONTEXTE_TRANSCRIPTION,
+        )
         texte = " ".join(segment.text.strip() for segment in segments if segment.text.strip())
         if not texte:
             raise ValueError("Aucune parole n'a été détectée dans l'enregistrement.")

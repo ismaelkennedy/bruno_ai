@@ -59,6 +59,68 @@ def test_ollama_est_le_choix_par_defaut_pour_eviter_un_appel_facture(monkeypatch
     assert len(appels) == 1
 
 
+def test_demander_relance_ollama_si_la_reponse_n_est_pas_du_json(monkeypatch):
+    resultat_modele = {
+        "age_batiment_annees": None,
+        "usage": "inconnu",
+        "lignes": [],
+        "questions": ["Confirmer les produits demandés."],
+    }
+    appels = []
+    reponses = iter(["Voici le résultat.", json.dumps(resultat_modele)])
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
+    monkeypatch.setattr(
+        rag,
+        "_appeler_ollama",
+        lambda messages, schema=None: (
+            appels.append((messages, schema)) or next(reponses)
+        ),
+    )
+
+    resultat = rag.demander("Note test.", [{"produit": "P1", "designation": "Produit"}])
+
+    assert resultat == resultat_modele
+    assert len(appels) == 2
+    assert appels[0][1] == appels[1][1]
+    assert "objet JSON" in appels[1][0][0]["content"]
+
+
+def test_demander_signale_si_la_relance_ollama_reste_invalide(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
+    monkeypatch.setattr(rag, "_appeler_ollama", lambda messages, schema=None: "toujours invalide")
+
+    with pytest.raises(RuntimeError, match="après une relance"):
+        rag.demander("Note test.", [{"produit": "P1", "designation": "Produit"}])
+
+
+def test_appel_ollama_desactive_le_mode_reflexion(monkeypatch):
+    corps = {}
+
+    class FauxReponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return b'{"message":{"content":"{}"}}'
+
+    def ouvrir_requete(requete, timeout):
+        corps.update(json.loads(requete.data))
+        return FauxReponse()
+
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
+    monkeypatch.setattr(rag.urllib.request, "urlopen", ouvrir_requete)
+
+    assert rag._appeler_ollama([], schema={}) == "{}"
+    assert corps["think"] is False
+    assert corps["format"] == {}
+    assert corps["options"]["num_ctx"] == 8192
+
+
 def test_lire_note_image_transmet_image_au_modele_local(monkeypatch):
     appels = []
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
@@ -82,11 +144,16 @@ def test_transcrire_audio_localement_et_supprime_le_fichier_temporaire(monkeypat
         def transcribe(self, chemin, **options):
             chemins.append(Path(chemin))
             assert Path(chemin).read_bytes() == audio
-            assert options == {"language": "fr", "vad_filter": True}
+            assert options == {
+                "language": "fr",
+                "vad_filter": True,
+                "initial_prompt": transcription.CONTEXTE_TRANSCRIPTION,
+            }
             return iter([SimpleNamespace(text=" Bonjour "), SimpleNamespace(text=" Bruno.")]), None
 
     monkeypatch.setattr(transcription, "_charger_modele", lambda nom: FauxModele())
 
+    assert "dépose totale" in transcription.CONTEXTE_TRANSCRIPTION
     assert transcription.transcrire_audio(audio) == "Bonjour Bruno."
     assert len(chemins) == 1
     assert not chemins[0].exists()

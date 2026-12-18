@@ -2,7 +2,7 @@
 
 Ordre des étapes :
 1. les regex (extraction.py) lisent les informations à forme fixe de la note : sûr et vérifiable ;
-2. le modèle configuré lit la note, avec ces informations sûres, et choisit les produits de Bruno ;
+2. le modèle configuré rapproche la note des produits de Bruno ;
 3. on compare les deux : un désaccord devient une question pour Bruno, jamais un choix au hasard ;
 4. le graphe donne les majorations déclenchées par le chantier ; la pose est chiffrée
    avec les temps du référentiel, majorations comprises (chiffrage.py) ;
@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from backend.app.agent import chiffrage, tva
 from backend.app.agent.extraction import client as trouver_client
-from backend.app.agent.extraction import extraire, faits_pour_claude, type_ouvrage
+from backend.app.agent.extraction import extraire, type_ouvrage
 from backend.app.rag.rag import demander, lire, lire_clients, lire_forfait_pose, lire_tarifs
 
 # Les majorations de pose déclenchées par les contraintes du chantier (étage sans ascenseur…)
@@ -150,16 +150,10 @@ def pre_devis(
     faits = extraire(note)
     client = trouver_client(note, clients_fn())
 
-    # 2. Claude ensuite, avec les informations sûres pour ne pas les contredire
-    note_pour_claude = note.strip()
-    if lignes_sures := faits_pour_claude(faits):
-        note_pour_claude += (
-            "\n\nInformations relevées automatiquement dans la note (sûres) :\n- "
-            + "\n- ".join(lignes_sures)
-        )
+    # 2. Le modèle reçoit la note originale; les faits extraits servent au contrôle.
     if progression_fn:
         progression_fn("modele")
-    info = demander_fn(note_pour_claude, catalogue)
+    info = demander_fn(note.strip(), catalogue)
     if not isinstance(info, dict):
         raise ValueError("Le modèle n'a pas renvoyé un objet de devis structuré.")
 
@@ -196,6 +190,14 @@ def pre_devis(
             _ajouter_question(
                 questions,
                 f"Produit non reconnu dans les tarifs personnels : {produit}.",
+            )
+            continue
+        type_produit = type_ouvrage(tarif["designation"])
+        if type_produit and type_produit not in faits["ouvrages"]:
+            _ajouter_question(
+                questions,
+                f"Le modèle propose {tarif['designation']}, mais ce type d'ouvrage "
+                "n'est pas cité dans la note. Confirmer son ajout.",
             )
             continue
         selections.append((tarif, quantite))
@@ -385,6 +387,8 @@ def _comparer_age_et_usage(age, usage, faits, questions):
                 f"({age_lu} ans), le brouillon {age} ans. Lequel est juste ?",
             )
         age = age_lu
+    else:
+        age = None
 
     usage_lu = faits.get("usage")
     if usage_lu == "mixte":
@@ -398,8 +402,10 @@ def _comparer_age_et_usage(age, usage, faits, questions):
     elif usage_lu and usage != usage_lu:
         _ajouter_question(
             questions,
-            f"Usage : la note parle de {usage_lu}, le brouillon de {usage}. Lequel est juste ?",
+            f"Le modèle indique {usage}, mais la note indique {usage_lu}. "
+            f"Le brouillon retient {usage_lu} : confirmer avant validation.",
         )
+        usage = usage_lu
     return age, usage
 
 
