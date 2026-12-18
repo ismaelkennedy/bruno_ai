@@ -45,7 +45,9 @@ def test_ollama_est_le_choix_par_defaut_pour_eviter_un_appel_facture(monkeypatch
         "questions": [],
     }
     appels = []
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr(rag, "_ollama_disponible", lambda: False)
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
     monkeypatch.setattr(
         rag,
@@ -204,3 +206,116 @@ def test_noms_des_clients_donnes_a_whisper_a_la_fin_du_contexte():
     assert texte.startswith(transcription.CONTEXTE_TRANSCRIPTION)
     assert texte.endswith("Clients : Mme Pasquier, M. Hamon.")
     assert transcription.contexte([]) == transcription.CONTEXTE_TRANSCRIPTION
+
+
+# --- Choix automatique : Ollama en local, Groq en ligne ---
+
+@pytest.mark.parametrize("ollama_la, cle_groq, attendu", [
+    (True, "cle", "ollama"),   # en local : Ollama d'abord, rien ne sort du poste
+    (False, "cle", "groq"),    # en ligne (Render) : pas d'Ollama, Groq prend le relais
+    (False, "", "ollama"),     # ni l'un ni l'autre : l'erreur d'Ollama dira quoi faire
+])
+def test_choix_automatique_du_modele(monkeypatch, ollama_la, cle_groq, attendu):
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.setenv("GROQ_API_KEY", cle_groq)
+    monkeypatch.setattr(rag, "_ollama_disponible", lambda: ollama_la)
+    assert rag.fournisseur() == attendu
+
+
+def test_choix_force_et_choix_inconnu(monkeypatch):
+    monkeypatch.setattr(rag, "_ollama_disponible", lambda: True)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    assert rag.fournisseur() == "groq"
+    monkeypatch.setenv("LLM_PROVIDER", "mistral")
+    with pytest.raises(RuntimeError, match="auto"):
+        rag.fournisseur()
+
+
+def test_ollama_disponible_seulement_si_le_modele_est_installe(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5vl:7b")
+    monkeypatch.setattr(rag.urllib.request, "urlopen",
+                        lambda url, timeout: _ReponseHttp({"models": [{"name": "qwen2.5vl:7b"}]}))
+    assert rag._ollama_disponible()
+    monkeypatch.setattr(rag.urllib.request, "urlopen",
+                        lambda url, timeout: _ReponseHttp({"models": [{"name": "autre:1b"}]}))
+    assert not rag._ollama_disponible()
+
+    def eteint(url, timeout):
+        raise OSError("connexion refusée")
+
+    monkeypatch.setattr(rag.urllib.request, "urlopen", eteint)
+    assert not rag._ollama_disponible()
+
+
+def _groq(monkeypatch, reponse):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "cle-test")
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.delenv("GROQ_MODELE_VISION", raising=False)
+    envoyees = []
+
+    def urlopen(requete, timeout):
+        envoyees.append(requete)
+        return _ReponseHttp(reponse)
+
+    monkeypatch.setattr(rag.urllib.request, "urlopen", urlopen)
+    return envoyees
+
+
+def test_pre_devis_en_ligne_passe_par_groq_avec_le_meme_schema(monkeypatch):
+    resultat_modele = {"age_batiment_annees": None, "usage": "logement", "lignes": [], "questions": []}
+    envoyees = _groq(monkeypatch, {"choices": [{"finish_reason": "stop",
+                                                "message": {"content": json.dumps(resultat_modele)}}]})
+
+    assert rag.demander("Note test.", [{"produit": "P1", "designation": "Produit"}]) == resultat_modele
+    requete = envoyees[0]
+    corps = json.loads(requete.data)
+    assert requete.full_url == "https://api.groq.com/openai/v1/chat/completions"
+    assert requete.get_header("Authorization") == "Bearer cle-test"
+    assert requete.get_header("User-agent") == "bruno-ai/1.0"
+    assert corps["model"] == rag.GROQ_MODELE
+    assert corps["response_format"]["type"] == "json_schema"
+    assert corps["response_format"]["json_schema"]["schema"]["properties"]["lignes"]["items"][
+        "properties"]["produit"]["enum"] == ["P1"]
+    assert corps["include_reasoning"] is False
+
+
+def test_photo_en_ligne_envoyee_au_modele_de_vision_de_groq(monkeypatch):
+    envoyees = _groq(monkeypatch, {"choices": [{"finish_reason": "stop",
+                                                "message": {"content": '{"note": "2 fenêtres PVC"}'}}]})
+
+    assert rag.lire_note_image(b"\x89PNG image") == "2 fenêtres PVC"
+    corps = json.loads(envoyees[0].data)
+    assert corps["model"] == rag.GROQ_MODELE_VISION
+    image = corps["messages"][1]["content"][1]["image_url"]["url"]
+    assert image.startswith("data:image/png;base64,")
+
+
+def test_groq_limite_gratuite_atteinte_message_clair(monkeypatch):
+    _groq(monkeypatch, {})
+
+    def trop(requete, timeout):
+        raise rag.urllib.error.HTTPError(requete.full_url, 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(rag.urllib.request, "urlopen", trop)
+    with pytest.raises(RuntimeError, match="Limite gratuite de Groq"):
+        rag._appeler_groq([{"role": "user", "content": "note"}])
+
+
+def test_dictee_en_ligne_transcrite_par_groq(monkeypatch):
+    envoyees = _groq(monkeypatch, {"text": " Trois fenêtres PVC. "})
+    monkeypatch.setattr(transcription, "_charger_modele", lambda nom: pytest.fail("Whisper local en ligne"))
+
+    assert transcription.transcrire_audio(b"audio", ".webm", ["Mme Pasquier"]) == "Trois fenêtres PVC."
+    requete = envoyees[0]
+    assert requete.full_url == "https://api.groq.com/openai/v1/audio/transcriptions"
+    assert b'name="model"\r\n\r\nwhisper-large-v3\r\n' in requete.data
+    assert b"Clients : Mme Pasquier." in requete.data.replace(b"\r\n", b"\n")
+    assert b'filename="note.webm"' in requete.data
+
+
+def test_phrases_inventees_par_whisper_retirees():
+    assert transcription._nettoyer("Trois fenêtres PVC. Sous-titrage Société Radio-Canada") == "Trois fenêtres PVC."
+    assert transcription._nettoyer("Une baie. Merci d'avoir regardé !") == "Une baie."
+    assert transcription._nettoyer("Sous-titrage ST' 501") == ""
+    assert transcription._nettoyer("Trois volets roulants.") == "Trois volets roulants."

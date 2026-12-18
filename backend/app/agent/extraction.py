@@ -78,7 +78,35 @@ def recapitulatif(note):
     repetition = _REPETITION.search(note)
     if not repetition:
         return {}
-    return quantites(note[repetition.end():])
+    texte = note[repetition.end():]
+    resultat = quantites(texte)
+    for type_ouvrage_, par_materiau in _recap_par_materiau(texte).items():
+        if type_ouvrage_ in resultat:
+            resultat[type_ouvrage_]["par_materiau"] = par_materiau
+    return resultat
+
+
+def _recap_par_materiau(texte):
+    """« 4 fen pvc, 1 fen bois » -> {"fenetre": {"pvc": 4, "bois": 1}}.
+
+    Retenu seulement quand chaque morceau donne un seul nombre et un seul matériau pour
+    l'ouvrage, et qu'un matériau n'est pas cité deux fois : sinon on ne sait pas trancher.
+    """
+    resultat, ambigus = {}, set()
+    for morceau in _MORCEAUX.split(texte):
+        if not morceau or not morceau.strip():
+            continue
+        cites = [nom for nom, motif in MATERIAUX.items() if re.search(motif, morceau, re.IGNORECASE)]
+        for type_ouvrage_, lu in quantites(morceau).items():
+            if not lu["sure"] or len(cites) != 1:
+                continue
+            par_materiau = resultat.setdefault(type_ouvrage_, {})
+            if cites[0] in par_materiau:
+                ambigus.add((type_ouvrage_, cites[0]))
+            par_materiau[cites[0]] = lu["quantite"]
+    for type_ouvrage_, matiere in ambigus:
+        resultat[type_ouvrage_].pop(matiere, None)
+    return {t: m for t, m in resultat.items() if m}
 
 
 def quantites(note):
@@ -253,14 +281,15 @@ def faits_pour_claude(faits):
 _MOTS_VIDES = {"m", "mme", "mr", "mlle", "madame", "monsieur", "mademoiselle", "et", "sci", "sarl", "sas", "eurl", "copro",
                "mairie", "de", "du", "des", "la", "le", "les", "l", "d"}
 # Premiers mots d'une note qui ne sont pas un nom
-_PAS_UN_NOM = {"visite", "rdv", "chantier", "client", "cliente", "appel", "note", "devis"}
+_PAS_UN_NOM = {"visite", "rdv", "chantier", "client", "cliente", "appel", "note", "devis",
+               "alors", "bon", "bonjour", "donc", "euh", "ok", "ce", "c", "il", "elle", "on"}
 
 
 def _nom_proche(mot, nom_client):
     """« Paspier » est proche de « Mme Pasquier » : une ou deux lettres changent."""
     cible = "".join(_mots(mot))
     return len(cible) >= 4 and any(
-        SequenceMatcher(None, cible, m).ratio() >= 0.8
+        0.8 <= SequenceMatcher(None, cible, m).ratio() < 1  # identique : déjà vu par la recherche exacte
         for m in _mots(nom_client) if m not in _MOTS_VIDES and len(m) >= 4
     )
 
@@ -289,14 +318,19 @@ def client(note, clients):
     if len(trouves) > 1:
         return {"id": None, "nom": None, "connu": False, "candidats": [t["nom"] for t in trouves]}
 
+    # Nom mal écrit (dictée, faute de frappe) : « Pascuie » est proche de « Mme Pasquier »
+    for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", note):
+        if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
+            proches = [c["nom"] for c in clients if _nom_proche(mot, c["nom"])]
+            if proches:
+                return {"id": None, "nom": mot, "connu": False, "candidats": proches}
+
     # Nouveau client : le premier mot à majuscule de la première ligne utile
     for ligne in note.splitlines():
         if ligne.strip() and not ligne.lstrip().startswith("["):
             for mot in re.findall(r"\b[A-ZÀ-Ý][\w'-]+", ligne):
                 if _mots(mot) and _mots(mot)[0] not in _MOTS_VIDES | _PAS_UN_NOM:
-                    # Nom mal écrit (dictée, faute de frappe) : on propose le client proche, à confirmer
-                    proches = [c["nom"] for c in clients if _nom_proche(mot, c["nom"])]
-                    return {"id": None, "nom": mot, "connu": False, "candidats": proches}
+                    return {"id": None, "nom": mot, "connu": False, "candidats": []}
             break
     return {"id": None, "nom": None, "connu": False, "candidats": []}
 

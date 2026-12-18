@@ -173,3 +173,13 @@ def test_client_mal_ecrit_propose_le_client_proche():
     trouve = client("Visite chez Madame Paspier, appartement 3e étage.", clients)
     assert trouve == {"id": None, "nom": "Paspier", "connu": False, "candidats": ["Mme Pasquier"]}
     assert client("Visite chez M. Durand.", clients)["candidats"] == []
+
+
+def test_client_mal_dicte_au_milieu_de_la_phrase():
+    from backend.app.agent.extraction import client
+    clients = [{"id": 1, "nom": "Mme Pasquier"}, {"id": 2, "nom": "Copro. Résidence du Lac"}]
+    trouve = client("Alors, visite chez Mme Pascuie ce matin.", clients)
+    assert trouve["candidats"] == ["Mme Pasquier"] and trouve["nom"] == "Pascuie"
+    assert client("Alors, visite chez M. Durand.", clients)["nom"] == "Durand"  # « Alors » n'est pas un nom
+    # Un mot commun avec un client (« Résidence ») ne suffit pas à le proposer
+    assert client("Résidence secondaire de M. Martin.", clients)["candidats"] == []

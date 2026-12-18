@@ -530,3 +530,22 @@ def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
     assert not any("année de construction" in q or "usage de l'immeuble" in q for q in resultat["questions"])
     assert not any("quantité de fenêtres PVC" in q for q in resultat["questions"])
     assert resultat["age_batiment_annees"] >= 51
+
+
+def test_recapitulatif_par_materiau_quand_deux_produits_du_meme_type():
+    # Le modèle a mal compté les fenêtres PVC ; le récapitulatif donne 4 PVC et 1 bois
+    note = ("séjour : 2 fenetres PVC 2 vantaux\ncuisine : 1 fenêtre bois 2 vantaux\n"
+            "chambres : 3 fenêtres pvc 2v aussi, non en fait 2\n"
+            "je répète : 4 fen pvc, 1 fen bois")
+    bois = {"produit": "FEN-BOIS-2V", "designation": "Fenêtre bois 2 vantaux",
+            "prix_vente_ht": Decimal("700.00"), "ref_referentiel": "BOIS-FEN-01"}
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "FEN-PVC-2V", "quantite": 1},
+                                                      {"produit": "FEN-BOIS-2V", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**bois)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 4, "FEN-BOIS-2V": 1}
+    assert any("FEN-PVC-2V : 4 retenu(s)" in q for q in resultat["questions"])
