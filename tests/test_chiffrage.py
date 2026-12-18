@@ -1,6 +1,4 @@
 """Pose, majorations en euros et totaux du pré-devis."""
-from decimal import Decimal
-
 from backend.app.agent.chiffrage import (
     chiffrer_pose, comparer_au_forfait, message_forfait, montants_tva, pose, totaux,
 )
