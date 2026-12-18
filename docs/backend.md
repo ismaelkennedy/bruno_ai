@@ -2,7 +2,11 @@
 
 Le backend relie l'écran de Bruno à ses données, aux règles de TVA et au modèle de langage. Il prépare des pré-devis, mais n'envoie jamais rien au client : c'est Bruno qui valide.
 
-Le nettoyage des fichiers de Bruno est expliqué dans [qualite-donnees.md](qualite-donnees.md).
+Les autres pages de la documentation :
+
+- [frontend.md](frontend.md) : les écrans de Bruno ;
+- [agent.md](agent.md) : l'agent de pré-devis et les questions au référentiel ;
+- [qualite-donnees.md](qualite-donnees.md) : le nettoyage des fichiers de Bruno.
 
 ## Architecture
 
@@ -13,7 +17,7 @@ flowchart LR
     A --> N[("Neo4j<br/>règles, produits, majorations")]
     A --> L["Modèle de langage<br/>Ollama en local, Groq en ligne"]
     A --> W["Whisper<br/>dictée vocale, en local ou chez Groq"]
-    X["Fichiers de Bruno"] --> S["pipeline/"] --> P
+    X["Fichiers de Bruno"] --> S["src/pipeline/"] --> P
     P --> G["load_graphe.py"] --> N
 ```
 
@@ -30,13 +34,13 @@ Chaque brique a un seul rôle :
 
 | Dossier | Contenu |
 |---|---|
-| `backend/app/main.py` | Démarrage de l'API |
-| `backend/app/db.py` | Connexion à PostgreSQL |
-| `backend/app/routes/` | Les routes |
-| `backend/app/schemas/` | Le format des données échangées avec le front |
-| `backend/app/agent/` | Le pré-devis : lecture de la note, pose, TVA, totaux |
-| `backend/app/rag/` | L'accès au graphe et aux modèles, les questions au référentiel |
-| `backend/sql/` | Les tables et les requêtes SQL |
+| `src/backend/app/main.py` | Démarrage de l'API |
+| `src/backend/app/db.py` | Connexion à PostgreSQL |
+| `src/backend/app/routes/` | Les routes |
+| `src/backend/app/schemas/` | Le format des données échangées avec le front |
+| `src/backend/app/agent/` | Le pré-devis : lecture de la note, pose, TVA, totaux |
+| `src/backend/app/rag/` | L'accès au graphe et aux modèles, les questions au référentiel |
+| `src/backend/sql/` | Les tables et les requêtes SQL |
 
 ## La base de données
 
@@ -83,7 +87,7 @@ Pour Bruno, la réponse dépend souvent de plusieurs éléments liés. Par exemp
 
 ### Ce que contient le graphe
 
-La source du référentiel est PostgreSQL, dans les tables `produits`, `categories`, `regles`, `liens_regles` et `accords`. Neo4j en est une copie, faite par `pipeline/load_graphe.py`. Une correction se fait donc dans les données de départ, jamais directement dans Neo4j. Les règles de TVA sont donc des données que l'on peut consulter, et non du texte caché dans un prompt.
+La source du référentiel est PostgreSQL, dans les tables `produits`, `categories`, `regles`, `liens_regles` et `accords`. Neo4j en est une copie, faite par `src/pipeline/load_graphe.py`. Une correction se fait donc dans les données de départ, jamais directement dans Neo4j. Les règles de TVA sont donc des données que l'on peut consulter, et non du texte caché dans un prompt.
 
 ```mermaid
 flowchart LR
@@ -255,7 +259,7 @@ uv sync
 4. Charger le graphe, si Neo4j est vide ou si le référentiel a changé :
 
 ```
-uv run python pipeline/load_graphe.py
+uv run python src/pipeline/load_graphe.py
 ```
 
 5. Lancer l'API :
@@ -271,7 +275,7 @@ Pour la mise en ligne, `render.yaml` contient la configuration de Render. Les mo
 ## Les tests
 
 ```
-uv run --with-requirements pipeline/requirements.txt python -m pytest
+uv run --with-requirements src/pipeline/requirements.txt python -m pytest
 ```
 
 Tous les tests doivent passer avant une fusion dans `dev`. Sans les fichiers de Bruno dans `data/`, ceux qui en ont besoin sont ignorés. Les tests couvrent le nettoyage des données, la lecture des notes, la pose, la TVA et les routes. Ils remplacent la base, le graphe et les modèles par de fausses réponses : ils ne prouvent donc pas que ces services répondent, ni que le modèle choisit toujours le bon produit.
