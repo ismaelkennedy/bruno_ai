@@ -1,0 +1,34 @@
+[project]
+name = "bruno"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.21.0",
+    "av<19",
+    "fastapi>=0.168.1",
+    "faster-whisper>=1.2.0",
+    "neo4j>=6.4.1",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.2",
+    "psycopg-pool>=3.3.4",
+    "psycopg[binary]>=3.3.10",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.20",
+    "truststore>=0.10.5",
+    "uvicorn[standard]>=0.58.0",
+]
+
+# Le code de l'API est dans src/backend : uv l'installe comme un paquet du projet,
+# ce qui permet « from backend.app... » partout (API, tests, scripts) sans réglage.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/backend"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

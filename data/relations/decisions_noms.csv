@@ -1,0 +1,7 @@
+alias,type,nom,source
+kpro,fournisseur,KPRO Menuiseries,commentaires de pipeline/noms.py et compta.py (Rim)
+KPRO,fournisseur,KPRO Menuiseries,commentaires de pipeline/noms.py et compta.py (Rim)
+Kpro,fournisseur,KPRO Menuiseries,commentaires de pipeline/noms.py et compta.py (Rim)
+KPRO Menuiseries,fournisseur,KPRO Menuiseries,commentaires de pipeline/noms.py et compta.py (Rim)
+Kpro (nouveau tarif?),fournisseur,KPRO Menuiseries,même fournisseur ; le « ? » est gardé par tarifs.py dans a_verifier
+FENÊTRALU SAS,fournisseur,FenêtrAlu,raison sociale de FenêtrAlu (à confirmer par Melissa)
