@@ -22,7 +22,7 @@ const TAUX: TauxTva[] = [5.5, 10, 20]
 const ETAPES_PREDEVIS: { cle: EtapePreDevis; libelle: string }[] = [
   { cle: 'tarifs', libelle: 'Lecture des tarifs personnels' },
   { cle: 'lecture_note', libelle: 'Repérage des informations dans la note' },
-  { cle: 'modele', libelle: 'Analyse et choix des produits par Ollama' },
+  { cle: 'modele', libelle: 'Analyse et choix des produits par le modèle d’IA' },
   { cle: 'referentiel', libelle: 'Recherche des références et règles dans Neo4j' },
   { cle: 'pose', libelle: 'Calcul de la pose et des majorations' },
   { cle: 'tva', libelle: 'Application des règles de TVA et calcul des totaux' },
