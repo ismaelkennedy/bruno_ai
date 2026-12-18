@@ -316,7 +316,7 @@ def test_documents_du_referentiel():
 def test_reponse_sources_vraies_seulement():
     claude = lambda question, docs: {"reponse": "TVA 5,5 % si Uw ≤ 1,4.",
                                      "codes": ["RGE-BAIE-02", "INVENTE-99", "RGE-BAIE-02"]}
-    resultat = repondre("TVA d'une baie alu ?", lire_fn=faux_graphe, claude_fn=claude)
+    resultat = repondre("TVA d'une baie alu ?", lire_fn=faux_graphe, modele_fn=claude)
     # Le code inventé est écarté, le doublon aussi ; l'extrait vient du graphe, pas de Claude
     assert [s["code"] for s in resultat["sources"]] == ["RGE-BAIE-02"]
     assert resultat["sources"][0]["extrait"].startswith("Règle RGE-BAIE-02")
@@ -328,3 +328,19 @@ def test_route_referentiel(client, monkeypatch):
     reponse = client.post("/referentiel/question", json={"question": "TVA baie ?"})
     assert reponse.status_code == 200 and reponse.json()["sources"][0]["code"] == "RGE-BAIE-02"
     assert client.post("/referentiel/question", json={"question": ""}).status_code == 422
+
+
+def test_referentiel_utilise_ollama_sans_cle_anthropic(monkeypatch):
+    import json as _json
+    from backend.app.rag import rag, referentiel
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5vl:7b")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    appels = []
+    monkeypatch.setattr(rag, "_appeler_ollama", lambda messages, schema=None: (
+        appels.append(schema) or _json.dumps({"reponse": "TVA 5,5 %.", "codes": ["RGE-BAIE-02"]})))
+
+    resultat = referentiel.repondre("TVA d'une baie alu ?", lire_fn=faux_graphe)
+
+    assert resultat["sources"][0]["code"] == "RGE-BAIE-02"
+    assert "RGE-BAIE-02" in appels[0]["properties"]["codes"]["items"]["enum"]

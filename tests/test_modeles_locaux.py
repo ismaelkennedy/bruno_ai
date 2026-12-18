@@ -162,3 +162,38 @@ def test_transcrire_audio_localement_et_supprime_le_fichier_temporaire(monkeypat
 def test_transcrire_audio_vide_refusee():
     with pytest.raises(ValueError, match="vide"):
         transcription.transcrire_audio(b"")
+
+
+class _ReponseHttp:
+    def __init__(self, corps):
+        self.corps = json.dumps(corps).encode("utf-8")
+
+    def read(self):
+        return self.corps
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_modele_qui_reflechit_au_lieu_de_repondre_message_clair(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3-vl:4b")
+    monkeypatch.setattr(rag.urllib.request, "urlopen", lambda requete, timeout: _ReponseHttp({
+        "message": {"role": "assistant", "content": "", "thinking": "<think>Okay, let's tackle"},
+        "done_reason": "length"}))
+    with pytest.raises(RuntimeError, match="réfléchir au lieu de répondre"):
+        rag._appeler_ollama([{"role": "user", "content": "note"}])
+
+
+def test_reponse_coupee_message_clair_et_longueur_limitee(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5vl:7b")
+    envoye = {}
+    def urlopen(requete, timeout):
+        envoye.update(json.loads(requete.data))
+        return _ReponseHttp({"message": {"content": '{"age_'}, "done_reason": "length"})
+    monkeypatch.setattr(rag.urllib.request, "urlopen", urlopen)
+    with pytest.raises(RuntimeError, match="a été coupée"):
+        rag._appeler_ollama([{"role": "user", "content": "note"}])
+    assert envoye["options"]["num_predict"] == 2048
