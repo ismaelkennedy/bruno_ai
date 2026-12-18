@@ -1,8 +1,8 @@
-# Copilote de Bruno : récapitulatif complet et reprise sur un autre PC
+# Archive de passation — état du projet au 17 décembre 2026
 
-> État au **jeudi 17 décembre 2026**, veille du rendu.
-> Ce fichier ne contient **aucun secret** : pas de mot de passe, pas de clé.
-> Il est rangé **en dehors du dépôt Git**. Ne pas le mettre dans le dépôt.
+> Ce document est une ancienne note de travail. Les branches, tâches restantes, commandes et
+> consignes ci-dessous ne décrivent pas forcément le projet actuel. Pour installer ou comprendre
+> la version actuelle, commencer par [README.md](../README.md) et les guides de ce dossier.
 
 ---
 

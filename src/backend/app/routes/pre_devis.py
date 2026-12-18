@@ -73,11 +73,11 @@ def _euros(valeur):
     return Decimal(str(valeur)).quantize(CENTIME, ROUND_HALF_UP)
 
 
-def en_reponse(identifiant, brouillon, statut="brouillon"):
+def en_reponse(identifiant, brouillon, statut="brouillon", note=None):
     """Le brouillon au format du front : le client devient un simple nom (détail à part)."""
     client = brouillon["client"]
     reponse = {cle: valeur for cle, valeur in brouillon.items() if cle != "client"}
-    return {**reponse, "id": str(identifiant), "statut": statut,
+    return {**reponse, "id": str(identifiant), "statut": statut, "note": note,
             "client": client["nom"], "client_detail": client}
 
 
@@ -129,17 +129,22 @@ def lister_pre_devis(statut: Statut | None = None):
 )
 def lire_pre_devis(identifiant: UUID):
     lignes = db.lire(
-        "SELECT statut, brouillon FROM pre_devis WHERE id = %s",
+        "SELECT statut, brouillon, note FROM pre_devis WHERE id = %s",
         (identifiant,),
     )
     if not lignes:
         raise HTTPException(404, "Pré-devis introuvable.")
-    return en_reponse(identifiant, lignes[0]["brouillon"], lignes[0]["statut"])
+    return en_reponse(
+        identifiant,
+        lignes[0]["brouillon"],
+        lignes[0]["statut"],
+        lignes[0].get("note"),
+    )
 
 
 def _mettre_a_jour_brouillon(connexion, identifiant, demande):
     pre_devis = connexion.execute(
-        "SELECT statut, brouillon FROM pre_devis WHERE id = %s FOR UPDATE",
+        "SELECT statut, brouillon, note FROM pre_devis WHERE id = %s FOR UPDATE",
         (identifiant,),
     ).fetchone()
     if pre_devis is None:
@@ -154,30 +159,50 @@ def _mettre_a_jour_brouillon(connexion, identifiant, demande):
     if len(references) != len(set(references)):
         raise HTTPException(422, "Une seule ligne par produit est autorisée.")
     inconnues = set(references) - originales.keys()
-    if inconnues:
+    inconnues_non_manuelles = {
+        ref for ref in inconnues if not ref.startswith("MANUEL-") or len(ref) <= 7
+    }
+    if inconnues_non_manuelles:
         raise HTTPException(422, "Une ligne ne correspond pas au brouillon enregistré.")
 
     lignes = []
     for soumise in lignes_soumises:
-        originale = originales[soumise["ref"]]
-        ligne = {
-            **originale,
-            "quantite": soumise["quantite"],
-            "prix_unitaire_ht": soumise["prix_unitaire_ht"],
-            "tva": soumise["tva"],
-            "source_tva": soumise["source_tva"],
-        }
+        originale = originales.get(soumise["ref"])
+        if originale is None:
+            ligne = {
+                "ref": soumise["ref"],
+                "designation": soumise["designation"],
+                "quantite": soumise["quantite"],
+                "prix_unitaire_ht": soumise["prix_unitaire_ht"],
+                "source_prix": "saisie Bruno",
+                "prix_approximatif": False,
+                "prix_a_verifier": True,
+                "ref_referentiel": None,
+                "lien_referentiel": None,
+                "regles_candidates": [],
+                "pose_ht": None,
+                "tva": soumise["tva"],
+                "source_tva": soumise["source_tva"],
+            }
+        else:
+            ligne = {
+                **originale,
+                "quantite": soumise["quantite"],
+                "prix_unitaire_ht": soumise["prix_unitaire_ht"],
+                "tva": soumise["tva"],
+                "source_tva": soumise["source_tva"],
+            }
         total_ht = _euros(Decimal(str(ligne["prix_unitaire_ht"])) * ligne["quantite"])
-        pose_origine = originale.get("pose_ht")
+        pose_origine = originale.get("pose_ht") if originale is not None else None
         pose_ht = (
             _euros(Decimal(str(pose_origine)) * ligne["quantite"] / originale["quantite"])
-            if pose_origine is not None
+            if originale is not None and pose_origine is not None
             else None
         )
         ligne["total_ht"] = float(total_ht)
         ligne["pose_ht"] = float(pose_ht) if pose_ht is not None else None
-        ligne["total_ligne_ht"] = (
-            float(_euros(total_ht + pose_ht)) if pose_ht is not None else None
+        ligne["total_ligne_ht"] = float(
+            _euros(total_ht + pose_ht) if pose_ht is not None else total_ht
         )
         chiffrage.montants_tva(ligne)
         lignes.append(ligne)
@@ -195,7 +220,7 @@ def _mettre_a_jour_brouillon(connexion, identifiant, demande):
             identifiant,
         ),
     )
-    return en_reponse(identifiant, brouillon)
+    return en_reponse(identifiant, brouillon, note=pre_devis.get("note"))
 
 
 @router.patch(
@@ -221,7 +246,7 @@ def creer_pre_devis(demande: DemandePreDevis):
         raise HTTPException(503, str(erreur)) from erreur
 
     identifiant = db.ecrire(lambda connexion: _enregistrer(connexion, demande.note, brouillon))
-    return en_reponse(identifiant, brouillon)
+    return en_reponse(identifiant, brouillon, note=demande.note)
 
 
 async def _flux_pre_devis(note):
@@ -245,7 +270,7 @@ async def _flux_pre_devis(note):
             )
             await evenements.put({
                 "type": "resultat",
-                "pre_devis": en_reponse(identifiant, brouillon),
+                "pre_devis": en_reponse(identifiant, brouillon, note=note),
             })
         except ValueError as erreur:
             await evenements.put({"type": "erreur", "message": str(erreur)})
