@@ -8,6 +8,7 @@ LLM_PROVIDER=ollama, groq ou anthropic force un choix.
 """
 import base64
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -33,6 +34,9 @@ GROQ_URL = "https://api.groq.com/openai/v1"
 GROQ_MODELE = "openai/gpt-oss-120b"
 GROQ_MODELE_VISION = "qwen/qwen3.8-27b"
 GROQ_MODELE_AUDIO = "whisper-large-v3"
+# Modèles de secours : chacun a son propre quota gratuit, utilisé quand le principal est épuisé
+GROQ_SECOURS = {GROQ_MODELE: "openai/gpt-oss-20b", GROQ_MODELE_AUDIO: "whisper-large-v3-turbo"}
+logger = logging.getLogger(__name__)
 
 
 def _environment(name):
@@ -238,7 +242,8 @@ def _appeler_ollama(messages, schema=None):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(requete, timeout=180) as reponse:
+        # Avec un relais Groq possible, on n'attend pas 3 minutes un Ollama trop lent
+        with urllib.request.urlopen(requete, timeout=60 if _relais_groq_possible() else 180) as reponse:
             resultat = json.loads(reponse.read().decode("utf-8"))
     except urllib.error.HTTPError as erreur:
         raise RuntimeError(f"Ollama a répondu avec l'erreur HTTP {erreur.code}.") from erreur
@@ -285,6 +290,34 @@ def _messages_groq(messages):
     return convertis
 
 
+class _LimiteGroq(RuntimeError):
+    """Le quota gratuit du modèle Groq demandé est épuisé (HTTP 429)."""
+
+
+def _relais_groq_possible():
+    """En mode automatique, Groq peut remplacer un Ollama en panne si une clé est renseignée."""
+    load_dotenv(ROOT / ".env")
+    return (os.getenv("LLM_PROVIDER") or "auto").strip().lower() == "auto" and bool(os.getenv("GROQ_API_KEY"))
+
+
+def _avec_secours(appel, modele):
+    """Appelle Groq avec le modèle demandé ; si son quota est épuisé, avec son modèle de secours."""
+    try:
+        return appel(modele)
+    except _LimiteGroq:
+        secours = GROQ_SECOURS.get(modele)
+        if not secours:
+            raise
+        logger.warning("Quota Groq épuisé pour %s : bascule sur %s", modele, secours)
+        try:
+            return appel(secours)
+        except _LimiteGroq as erreur:
+            raise _LimiteGroq(
+                "Limite gratuite de Groq atteinte sur les deux modèles : réessayez dans une minute "
+                "(ou demain si le quota du jour est épuisé)."
+            ) from erreur
+
+
 def _requete_groq(chemin, donnees, type_contenu):
     """Envoie une requête à l'API Groq et renvoie la réponse JSON, avec des erreurs lisibles."""
     requete = urllib.request.Request(
@@ -310,7 +343,7 @@ def _requete_groq(chemin, donnees, type_contenu):
         if erreur.code == 401:
             message = "La clé GROQ_API_KEY est refusée par Groq : vérifiez-la."
         elif erreur.code == 429:
-            message = "Limite gratuite de Groq atteinte : réessayez dans une minute."
+            raise _LimiteGroq("Limite gratuite de Groq atteinte : réessayez dans une minute.") from erreur
         else:
             message = f"Groq a répondu avec l'erreur HTTP {erreur.code} : {detail.get('message', '')}".strip()
         raise RuntimeError(message) from erreur
@@ -326,6 +359,10 @@ def _appeler_groq(messages, schema=None):
     vision = any(message.get("images") for message in messages)
     modele = (os.getenv("GROQ_MODELE_VISION") or GROQ_MODELE_VISION) if vision \
         else (os.getenv("GROQ_MODEL") or GROQ_MODELE)
+    return _avec_secours(lambda m: _appeler_groq_modele(messages, schema, m, vision), modele)
+
+
+def _appeler_groq_modele(messages, schema, modele, vision):
     demande = {
         "model": modele,
         "messages": _messages_groq(messages),
@@ -358,9 +395,14 @@ def _appeler_groq(messages, schema=None):
 def transcrire_groq(audio, suffix, prompt):
     """Dictée transcrite par Whisper chez Groq : la version en ligne n'a pas la mémoire pour Whisper."""
     load_dotenv(ROOT / ".env")
+    modele = os.getenv("GROQ_MODELE_AUDIO") or GROQ_MODELE_AUDIO
+    return _avec_secours(lambda m: _transcrire_groq_modele(audio, suffix, prompt, m), modele)
+
+
+def _transcrire_groq_modele(audio, suffix, prompt, modele):
     frontiere = f"bruno{os.urandom(8).hex()}"
     champs = {
-        "model": os.getenv("GROQ_MODELE_AUDIO") or GROQ_MODELE_AUDIO,
+        "model": modele,
         "language": "fr",
         "temperature": "0",
         "response_format": "json",
@@ -381,10 +423,20 @@ def transcrire_groq(audio, suffix, prompt):
 
 
 def _appeler_modele(messages, schema=None):
-    """Ollama en local, Groq en ligne : voir fournisseur()."""
+    """Ollama en local, Groq en ligne : voir fournisseur().
+
+    Si Ollama répond au départ mais échoue en cours de route (trop lent, réponse coupée,
+    modèle qui réfléchit sans répondre), Groq refait la même demande en mode automatique.
+    """
     if fournisseur() == "groq":
         return _appeler_groq(messages, schema)
-    return _appeler_ollama(messages, schema)
+    try:
+        return _appeler_ollama(messages, schema)
+    except RuntimeError as erreur:
+        if not _relais_groq_possible():
+            raise
+        logger.warning("Ollama a échoué (%s) : Groq prend le relais", erreur)
+        return _appeler_groq(messages, schema)
 
 
 class _ReponseOllamaInvalide(RuntimeError):

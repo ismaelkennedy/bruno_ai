@@ -319,3 +319,78 @@ def test_phrases_inventees_par_whisper_retirees():
     assert transcription._nettoyer("Une baie. Merci d'avoir regardé !") == "Une baie."
     assert transcription._nettoyer("Sous-titrage ST' 501") == ""
     assert transcription._nettoyer("Trois volets roulants.") == "Trois volets roulants."
+
+
+# --- Dégradation gracieuse : Ollama qui plante, quota Groq épuisé ---
+
+def _ollama_qui_plante(monkeypatch, provider="auto", cle="cle-test"):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("GROQ_API_KEY", cle)
+    monkeypatch.setattr(rag, "_ollama_disponible", lambda: True)
+
+    def plante(messages, schema=None):
+        raise RuntimeError("La réponse du modèle qwen2.5vl:7b a été coupée (trop longue) : relancez.")
+
+    monkeypatch.setattr(rag, "_appeler_ollama", plante)
+
+
+def test_ollama_qui_plante_en_cours_de_route_groq_prend_le_relais(monkeypatch):
+    _ollama_qui_plante(monkeypatch)
+    monkeypatch.setattr(rag, "_appeler_groq", lambda messages, schema=None: '{"ok": true}')
+    assert rag._appeler_modele([{"role": "user", "content": "note"}]) == '{"ok": true}'
+
+
+@pytest.mark.parametrize("provider, cle", [("ollama", "cle-test"), ("auto", "")])
+def test_pas_de_relais_si_ollama_impose_ou_sans_cle_groq(monkeypatch, provider, cle):
+    _ollama_qui_plante(monkeypatch, provider, cle)
+    monkeypatch.setattr(rag, "_appeler_groq", lambda *a, **k: pytest.fail("Groq ne doit pas être appelé"))
+    with pytest.raises(RuntimeError, match="coupée"):
+        rag._appeler_modele([{"role": "user", "content": "note"}])
+
+
+def _groq_avec_quotas(monkeypatch, epuises):
+    """Simule Groq : renvoie 429 pour les modèles dont le quota est épuisé."""
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "cle-test")
+    for variable in ("GROQ_MODEL", "GROQ_MODELE_VISION", "GROQ_MODELE_AUDIO"):
+        monkeypatch.delenv(variable, raising=False)
+    modeles = []
+
+    def urlopen(requete, timeout):
+        if b"multipart" in requete.get_header("Content-type").encode():
+            modele = requete.data.split(b'name="model"\r\n\r\n')[1].split(b"\r\n")[0].decode()
+        else:
+            modele = json.loads(requete.data)["model"]
+        modeles.append(modele)
+        if modele in epuises:
+            raise rag.urllib.error.HTTPError(requete.full_url, 429, "Too Many Requests", {}, None)
+        if "audio" in requete.full_url:
+            return _ReponseHttp({"text": "Trois fenêtres."})
+        return _ReponseHttp({"choices": [{"finish_reason": "stop", "message": {"content": '{"note": "ok"}'}}]})
+
+    monkeypatch.setattr(rag.urllib.request, "urlopen", urlopen)
+    return modeles
+
+
+def test_quota_groq_epuise_bascule_sur_le_modele_de_secours(monkeypatch):
+    modeles = _groq_avec_quotas(monkeypatch, {rag.GROQ_MODELE})
+    assert rag._appeler_groq([{"role": "user", "content": "note"}]) == '{"note": "ok"}'
+    assert modeles == [rag.GROQ_MODELE, "openai/gpt-oss-20b"]
+
+
+def test_deux_quotas_epuises_message_clair(monkeypatch):
+    _groq_avec_quotas(monkeypatch, {rag.GROQ_MODELE, "openai/gpt-oss-20b"})
+    with pytest.raises(RuntimeError, match="sur les deux modèles"):
+        rag._appeler_groq([{"role": "user", "content": "note"}])
+
+
+def test_dictee_quota_epuise_bascule_sur_whisper_turbo(monkeypatch):
+    modeles = _groq_avec_quotas(monkeypatch, {rag.GROQ_MODELE_AUDIO})
+    assert rag.transcrire_groq(b"audio", ".webm", "contexte") == "Trois fenêtres."
+    assert modeles == [rag.GROQ_MODELE_AUDIO, "whisper-large-v3-turbo"]
+
+
+def test_photo_sans_modele_de_secours_message_clair(monkeypatch):
+    _groq_avec_quotas(monkeypatch, {rag.GROQ_MODELE_VISION})
+    with pytest.raises(RuntimeError, match="Limite gratuite de Groq"):
+        rag.lire_note_image(b"\x89PNG image")
