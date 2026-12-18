@@ -1,3 +1,6 @@
+"""Assemblage du pré-devis : regex + modèle, questions pour Bruno, pose, TVA et totaux.
+
+Le modèle, le graphe et la base sont remplacés par des faux : les tests sont rapides et gratuits."""
 from decimal import Decimal
 from unittest.mock import Mock
 
@@ -66,10 +69,50 @@ def test_brouillon_utilise_le_tarif_de_bruno_et_ne_devine_pas_la_tva():
     # Le graphe ne donne aucune règle de taux : la TVA n'est pas inventée
     assert ligne["tva"] is None
     assert ligne["total_ttc"] is None
-    assert "introuvable dans le graphe" in ligne["tva_raison"]
+    assert "âge du bâtiment inconnu" in ligne["tva_raison"].lower()
     assert ligne["regles_candidates"][0]["code"] == "TVA-TEST"
     assert any("TVA de BAIE-ALU-240" in question for question in resultat["questions"])
     assert resultat["totaux"]["total_ttc"] is None
+
+
+def test_modele_recoit_la_note_originale_sans_faits_reformules():
+    note = "Une fenêtre PVC à deux vantaux dans un appartement."
+    notes_recues = []
+    resultat_modele = demande(
+        age_batiment_annees=None,
+        lignes=[{"produit": "FEN-PVC-2V", "quantite": 1}],
+    )
+    tarif_fenetre = tarif(produit="FEN-PVC-2V", designation="Fenêtre PVC 2 vantaux")
+
+    pre_devis(
+        note,
+        demander_fn=lambda texte, catalogue: notes_recues.append(texte) or resultat_modele,
+        tarifs_fn=lambda: [tarif_fenetre],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert notes_recues == [note]
+
+
+def test_un_produit_non_cite_est_ecarte_et_demande_confirmation():
+    resultat = pre_devis(
+        "Une fenêtre PVC à deux vantaux.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None,
+            lignes=[
+                {"produit": "FEN-PVC-2V", "quantite": 1},
+                {"produit": "PF-PVC", "quantite": 2},
+            ],
+        )),
+        tarifs_fn=lambda: [
+            tarif(produit="FEN-PVC-2V", designation="Fenêtre PVC 2 vantaux"),
+            tarif(produit="PF-PVC", designation="Porte-fenêtre PVC"),
+        ],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert [ligne["ref"] for ligne in resultat["lignes"]] == ["FEN-PVC-2V"]
+    assert any("n'est pas cité dans la note" in q for q in resultat["questions"])
 
 
 def test_signale_les_etapes_reelles_du_calcul():
@@ -94,7 +137,7 @@ def test_signale_les_etapes_reelles_du_calcul():
 
 def test_produit_inconnu_est_signale_et_non_ajoute_au_devis():
     resultat = pre_devis(
-        "Installer un produit inexistant.",
+        "Installer une fenêtre spéciale.",
         demander_fn=Mock(return_value=demande(
             lignes=[{"produit": "INCONNU", "quantite": 1}]
         )),
@@ -138,7 +181,7 @@ def test_quantite_invalide_refusee():
         )
 
 
-# ---------- Regex + Claude : les désaccords deviennent des questions ----------
+# ---------- Regex + modèle : les désaccords deviennent des questions ----------
 
 FENETRE = {"produit": "FEN-PVC-2V", "designation": "Fenêtre PVC 2 vantaux",
            "ref_referentiel": "PVC-FEN-CONF-04"}
@@ -168,9 +211,12 @@ def test_pasquier_majoration_du_graphe_et_quantite_contredite():
         lire_fn=faux_graphe,
     )
 
-    # Claude a reçu les informations sûres lues par les regex
+    # Le modèle reçoit la note seule; les faits sûrs restent vérifiés après son choix.
     note_envoyee = claude.call_args.args[0]
-    assert "Étage : 3." in note_envoyee and "Sans ascenseur." in note_envoyee
+    assert note_envoyee == (
+        "Pasquier - appart 3e étage SANS ascenseur !!\n"
+        "4 fenêtres pvc 2v, dont 1 cintrée (?? demander kpro)"
+    )
     # La majoration vient du graphe, avec son code de règle
     assert resultat["majorations"] == [{**MAJORATION_ACCES, "montant_ht": None}]
     assert resultat["chantier"]["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]
@@ -218,7 +264,7 @@ def test_quantite_incoherente_reste_a_confirmer_si_plusieurs_produits_possibles(
     assert any("la note indique 2, le brouillon 4" in q for q in resultat["questions"])
 
 
-def test_age_lu_dans_la_note_complete_claude():
+def test_age_lu_dans_la_note_complete_le_modele():
     resultat = pre_devis(
         "Maison de 1978. Une baie coulissante alu 240.",
         demander_fn=Mock(return_value=demande(
@@ -229,6 +275,20 @@ def test_age_lu_dans_la_note_complete_claude():
     assert resultat["age_batiment_annees"] >= 48
     assert not any("Quel âge" in q for q in resultat["questions"])
     assert resultat["majorations"] == []
+
+
+def test_age_absent_de_la_note_ne_peut_pas_etre_invente_par_le_modele():
+    resultat = pre_devis(
+        "Appartement. Une baie coulissante alu 240.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=0,
+            lignes=[{"produit": "BAIE-ALU-240", "quantite": 1}],
+        )),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=lambda *args, **kwargs: [],
+    )
+
+    assert resultat["age_batiment_annees"] is None
 
 
 def test_tilleuls_tva_mixte_et_ouvrage_oublie():
@@ -310,6 +370,20 @@ def test_local_commercial_au_taux_normal():
     assert not any("attestation" in q for q in resultat["questions"])
 
 
+def test_usage_extrait_de_la_note_prevale_sur_le_modele():
+    resultat = pre_devis(
+        "Appartement, 3 VR élec.",
+        demander_fn=Mock(return_value=demande(
+            usage="local", lignes=[{"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+
+    assert resultat["usage"] == "logement"
+    assert resultat["lignes"][0]["tva"] != 20.0
+    assert any("Le brouillon retient logement" in q for q in resultat["questions"])
+
+
 def test_majoration_etage_chiffree_en_euros():
     def graphe(requete, **parametres):
         if "SE_DECLENCHE_SI" in requete:
@@ -378,3 +452,129 @@ def test_client_reconnu_dans_la_base():
     )
     assert resultat["client"] == {"id": 6, "nom": "M. et Mme Gaudin", "connu": True, "candidats": []}
     assert not any("Nouveau client" in q or "quel client" in q.casefold() for q in resultat["questions"])
+
+
+def test_quantites_contradictoires_dans_la_note_n_ecrasent_pas_le_modele():
+    # Mémo vocal : 4 fenêtres ; « sur les quatre fenêtres, non pardon sur trois » parle des volets
+    note = ("chez madame pasquier appart au troisième étage sans ascenseur, elle veut changer "
+            "quatre fenêtres en PVC deux vantaux, et les volets roulants électriques sur les "
+            "quatre fenêtres, non pardon sur trois fenêtres, l'immeuble il date de 1965")
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=1965,  # le modèle confond l'année et l'âge
+            lignes=[{"produit": "FEN-PVC-2V", "quantite": 4}, {"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 4, "VR-ELEC": 3}  # pas 11 fenêtres
+    assert not any("ajustée" in q for q in resultat["questions"])
+    assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
+    assert not any("1965 ans" in q for q in resultat["questions"])
+    assert resultat["age_batiment_annees"] >= 61
+
+
+FENETRE_ALU = {"produit": "FEN-ALU-1V", "designation": "Fenêtre alu 1 vantail",
+               "prix_vente_ht": Decimal("540.00"), "ref_referentiel": None,
+               "lien_referentiel": "sans équivalent"}
+
+
+def test_mauvais_materiau_propose_par_le_modele_ecarte():
+    # Note Hamon : fenêtres en PVC et en bois ; « alu » n'est cité que pour la baie
+    resultat = pre_devis(
+        "M. Hamon, maison de 1985. salon : 1 baie alu 240\n"
+        "séjour : 2 fenetres PVC 2 vantaux\nchambres : 2 fenêtres pvc 2v",
+        demander_fn=Mock(return_value=demande(lignes=[
+            {"produit": "FEN-ALU-1V", "quantite": 4}, {"produit": "FEN-PVC-2V", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**FENETRE_ALU)],
+        lire_fn=graphe_tva,
+    )
+    assert [l["ref"] for l in resultat["lignes"]] == ["FEN-PVC-2V"]
+    assert any("4 × Fenêtre alu 1 vantail" in q and "Ligne écartée" in q for q in resultat["questions"])
+
+
+def test_materiau_non_precise_ne_bloque_pas():
+    resultat = pre_devis(
+        "Maison de 1985. 2 fenêtres 1 vantail",
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "FEN-ALU-1V", "quantite": 2}])),
+        tarifs_fn=lambda: [tarif(**FENETRE_ALU)],
+        lire_fn=graphe_tva,
+    )
+    assert [l["ref"] for l in resultat["lignes"]] == ["FEN-ALU-1V"]
+
+
+def test_recapitulatif_fait_foi_quand_le_modele_lit_deux_fois():
+    # Transcription réelle de Whisper : correction « 4… 3 fenêtres » puis récapitulatif
+    note = ("Visite chez Mme Pasquier, appartement 3ème étage sans ascenseur, immeuble 1975. "
+            "Changer 4 fenêtres PVC, 2 vantaux, 3 fenêtres, seulement la salle de bain, on la garde. "
+            "Il y a aussi porte-fenêtres PVC pour le balcon, volet roulant électrique sur 3 fenêtres. "
+            "Fini en mars de préférence, je répète 3 fenêtres PVC, 1 porte-fenêtre, 3 volets roulants.")
+    porte_fenetre = {"produit": "PF-PVC", "designation": "Porte-fenêtre PVC",
+                     "prix_vente_ht": Decimal("890.00"), "ref_referentiel": "PVC-PORTE-FEN-05"}
+    # Le modèle a lu les produits deux fois (note + récapitulatif), et redemande l'âge
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None,
+            questions=["Quelle est l'année de construction de l'immeuble ?", "Quel est l'usage de l'immeuble ?",
+                       "Quelle est la quantité de fenêtres PVC à changer ?",
+                       "Il y a-t-il une erreur dans le nombre de fenêtres PVC à remplacer ?"],
+            lignes=[{"produit": "FEN-PVC-2V", "quantite": 4}, {"produit": "PF-PVC", "quantite": 1},
+                    {"produit": "VR-ELEC", "quantite": 3}, {"produit": "FEN-PVC-2V", "quantite": 3},
+                    {"produit": "PF-PVC", "quantite": 1}, {"produit": "VR-ELEC", "quantite": 3}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**porte_fenetre), tarif(**VOLET)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 3, "PF-PVC": 1, "VR-ELEC": 3}  # pas 7, 2 et 6
+    assert any("d'après le récapitulatif" in q and "en comptait 7" in q for q in resultat["questions"])
+    assert not any("plusieurs quantités de fenetre" in q for q in resultat["questions"])
+    assert not any("a répété le produit" in q for q in resultat["questions"])
+    assert not any("année de construction" in q or "usage de l'immeuble" in q for q in resultat["questions"])
+    assert not any("quantité de fenêtres PVC" in q or "nombre de fenêtres" in q for q in resultat["questions"])
+    assert resultat["age_batiment_annees"] >= 51
+
+
+def test_recapitulatif_par_materiau_quand_deux_produits_du_meme_type():
+    # Le modèle a mal compté les fenêtres PVC ; le récapitulatif donne 4 PVC et 1 bois
+    note = ("séjour : 2 fenetres PVC 2 vantaux\ncuisine : 1 fenêtre bois 2 vantaux\n"
+            "chambres : 3 fenêtres pvc 2v aussi, non en fait 2\n"
+            "je répète : 4 fen pvc, 1 fen bois")
+    bois = {"produit": "FEN-BOIS-2V", "designation": "Fenêtre bois 2 vantaux",
+            "prix_vente_ht": Decimal("700.00"), "ref_referentiel": "BOIS-FEN-01"}
+    resultat = pre_devis(
+        note,
+        demander_fn=Mock(return_value=demande(lignes=[{"produit": "FEN-PVC-2V", "quantite": 1},
+                                                      {"produit": "FEN-BOIS-2V", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif(**FENETRE), tarif(**bois)],
+        lire_fn=graphe_tva,
+    )
+    quantites = {l["ref"]: l["quantite"] for l in resultat["lignes"]}
+    assert quantites == {"FEN-PVC-2V": 4, "FEN-BOIS-2V": 1}
+    assert any("FEN-PVC-2V : 4 retenu(s)" in q for q in resultat["questions"])
+
+
+def test_note_sans_aucun_ouvrage_refusee_avec_un_message_clair():
+    with pytest.raises(ValueError, match="Aucun produit du catalogue"):
+        pre_devis(
+            "Rappeler M. Drouet lundi pour fixer un rendez-vous.",
+            demander_fn=Mock(return_value=demande(lignes=[])),
+            tarifs_fn=lambda: [tarif()],
+            lire_fn=graphe_tva,
+        )
+
+
+def test_questions_du_modele_sur_l_age_et_l_usage_jamais_en_double():
+    resultat = pre_devis(
+        "Installer une baie.",
+        demander_fn=Mock(return_value=demande(
+            age_batiment_annees=None, usage="inconnu",
+            questions=["Quel est l'âge du bâtiment en années ?", "Quel est l'usage du bâtiment ?"],
+            lignes=[{"produit": "BAIE-ALU-240", "quantite": 1}])),
+        tarifs_fn=lambda: [tarif()],
+        lire_fn=graphe_tva,
+    )
+    questions = resultat["questions"]
+    assert "Quel âge a le bâtiment ?" in questions  # la question du code reste
+    assert not any("en années" in q or "usage du bâtiment ?" in q for q in questions)

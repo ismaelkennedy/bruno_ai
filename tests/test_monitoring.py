@@ -32,7 +32,7 @@ def test_monitoring_renvoie_les_controles_sans_lancer_de_devis(monkeypatch):
     monkeypatch.setattr(monitoring, "_controle_ollama", lambda: _controle("ollama"))
     monkeypatch.setattr(monitoring, "_controle_whisper", lambda: _controle("whisper"))
     monkeypatch.setattr(
-        monitoring, "_controle_anthropic", lambda: _controle("anthropic", "attention")
+        monitoring, "_controle_modele_en_ligne", lambda: _controle("modele_en_ligne", "attention")
     )
 
     reponse = TestClient(app).get("/monitoring")
@@ -41,7 +41,7 @@ def test_monitoring_renvoie_les_controles_sans_lancer_de_devis(monkeypatch):
     rapport = reponse.json()
     assert rapport["statut_global"] == "attention"
     assert {controle["cle"] for controle in rapport["controles"]} == {
-        "postgres", "neo4j", "tarifs", "ollama", "whisper", "anthropic",
+        "postgres", "neo4j", "tarifs", "ollama", "whisper", "modele_en_ligne",
     }
     assert rapport["controles"][2]["statut"] == "ok"
 
@@ -94,3 +94,25 @@ def test_neo4j_compte_les_produits_et_les_regles(monkeypatch):
     assert controle["statut"] == "ok"
     assert references == {"P-1"}
     assert "4 règle(s)" in controle["detail"]
+
+
+
+def test_le_rapport_dit_quel_modele_est_utilise_et_si_les_donnees_sortent(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5vl:7b")
+    monkeypatch.setattr(monitoring.rag, "_ollama_disponible", lambda: True)
+    local = monitoring._modele_utilise()
+    assert local["fournisseur"] == "ollama" and local["local"] is True
+    assert "choisi automatiquement" in local["detail"]
+
+    monkeypatch.setenv("GROQ_API_KEY", "cle-test")
+    monkeypatch.setattr(monitoring.rag, "_ollama_disponible", lambda: False)
+    en_ligne = monitoring._modele_utilise()
+    assert en_ligne["fournisseur"] == "groq" and en_ligne["local"] is False
+    assert "100 pré-devis par jour" in en_ligne["detail"]
+
+
+def test_groq_non_utilise_en_local_sans_cle(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    controle = monitoring._controle_modele_en_ligne()
+    assert controle["cle"] == "modele_en_ligne" and controle["statut"] == "non_concerne"

@@ -23,11 +23,12 @@ services:
         sync: false
       - key: NEO4J_ACCES         # https : marche partout ; bolt aussi possible chez Render
         value: https
-      - key: ANTHROPIC_API_KEY
+      # Render gratuit ne peut pas faire tourner Ollama ni Whisper (trop peu de mémoire) :
+      # LLM_PROVIDER=auto bascule alors sur l'offre gratuite de Groq (pré-devis, référentiel,
+      # photo, dictée). Clé créée sur console.groq.com, saisie dans Render. En local, Ollama.
+      - key: GROQ_API_KEY
         sync: false
-      - key: ANTHROPIC_MODEL
-        value: claude-sonnet-5-5
       - key: LLM_PROVIDER
-        value: anthropic
+        value: auto
       - key: FRONT_ORIGINS       # l'adresse Vercel du front, ex. https://bruno-ai.vercel.app
         sync: false

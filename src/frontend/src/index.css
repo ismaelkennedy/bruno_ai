@@ -1,0 +1,134 @@
+@import 'tailwindcss';
+
+/*
+ * Charte graphique des Ateliers Michel
+ * Source : gabarit de devis du prototype n8n (« charte reprise de lesateliersmichel.fr »).
+ * Chaque variable --color-xxx devient une classe Tailwind : bg-xxx, text-xxx, border-xxx…
+ *
+ * Règle de contraste (accessibilité AA) :
+ * - l'orange vif (brand) sert aux fonds, filets et icônes, jamais au petit texte sur blanc (ratio 2,7) ;
+ * - sur un fond orange, le texte est sombre (ink, ratio 5,8) ;
+ * - un texte orange sur fond blanc utilise brand-strong (ratio 4,8).
+ */
+@theme {
+  /* Marque */
+  --color-brand: #f27c00;
+  --color-brand-strong: #b35a00;
+  --color-brand-soft: #fdeedd;
+
+  /* Neutres */
+  --color-ink: #222221;
+  --color-muted: #6b6b6b;
+  --color-subtle: #9a9a9a;
+  --color-line: #e3e1dc;
+  --color-surface: #f4f4f2;
+
+  /* États (statuts, alertes) */
+  --color-success: #1a7f37;
+  --color-warning: #b45309;
+  --color-danger: #c62828;
+
+  /* Typographie : DM Sans (police variable, servie par notre site via @fontsource) */
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  /* Codes et numéros (tampon du pré-devis) : police à chasse fixe du système */
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Style « tableau de bord clair » : fond gris très clair, cartes blanches très arrondies,
+     ombres douces. Les arrondis de Tailwind sont agrandis : tout le site s'adoucit d'un coup. */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
+  --shadow-carte: 0 1px 2px rgb(34 34 33 / 0.04), 0 4px 16px rgb(34 34 33 / 0.04);
+  --shadow-flotte: 0 12px 32px rgb(34 34 33 / 0.12);
+
+  /* Animations du panneau « À faire » (classes animate-glisser et animate-monter).
+     Utilisées avec motion-safe: pour respecter le réglage « réduire les animations ». */
+  --animate-glisser: glisser 300ms ease-out;
+  --animate-monter: monter 250ms ease-out;
+  --animate-apparaitre: apparaitre 160ms ease-out;
+  --animate-tiroir: tiroir 250ms ease-out;
+
+  @keyframes tiroir {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes apparaitre {
+    from {
+      transform: translateY(-4px) scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  /* Tampon « Validé par Bruno » qui s'abat sur le pré-devis */
+  --animate-tamponner: tamponner 350ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+
+  @keyframes tamponner {
+    from {
+      transform: rotate(-6deg) scale(1.8);
+      opacity: 0;
+    }
+    to {
+      transform: rotate(-6deg) scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes glisser {
+    from {
+      transform: translateX(100%);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+
+  @keyframes monter {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-surface font-sans text-ink antialiased;
+    /* Chiffres de même largeur : les montants s'alignent en colonne */
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Focus clavier bien visible, aux couleurs de la marque */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+}
+
+/* Tampon encreur (pré-devis) : double cadre, majuscules espacées, légèrement penché */
+@utility tampon {
+  display: inline-block;
+  border: 3px solid currentColor;
+  border-radius: 0.375rem;
+  outline: 1px solid currentColor;
+  outline-offset: 3px;
+  padding: 0.25rem 0.75rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+  opacity: 0.9;
+}
