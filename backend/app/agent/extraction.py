@@ -69,6 +69,9 @@ def quantites(note):
     """Les ouvrages cités, avec leur quantité quand elle est écrite juste avant.
 
     « 3 VR élec » -> volet_roulant : 3 ; « baie 240 alu » -> baie : quantité inconnue (None).
+    La quantité n'est « sure » que si la note la donne une seule fois. Plusieurs nombres pour
+    le même ouvrage (« quatre fenêtres… non pardon sur trois fenêtres ») peuvent être des
+    corrections ou des rappels : leur somme n'est pas fiable, on ne s'en sert pas pour corriger.
     """
     repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
     texte = note[:repetition.start()] if repetition else note
@@ -76,13 +79,15 @@ def quantites(note):
     for type_ouvrage, motif in OUVRAGES.items():
         avec_nombre = re.compile(rf"\b{NOMBRE}\s+(?:x\s*)?(?:{motif})", re.IGNORECASE)
         for m in avec_nombre.finditer(texte):
-            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": []})
+            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": [], "nombres": []})
             ligne["quantite"] += _nombre(m.group(1))
+            ligne["nombres"].append(_nombre(m.group(1)))
             ligne["extraits"].append(_extrait(texte, m.start(), m.end(), 0))
         texte_sans_nombres = avec_nombre.sub(lambda m: " " * len(m.group(0)), texte)
         for m in re.finditer(motif, texte_sans_nombres, re.IGNORECASE):
-            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": []})
+            ligne = resultat.setdefault(type_ouvrage, {"quantite": 0, "extraits": [], "nombres": []})
             ligne["quantite"] = None if ligne["quantite"] == 0 else ligne["quantite"]
+            ligne["sans_nombre"] = True
             ligne["extraits"].append(_extrait(texte, m.start(), m.end(), 10))
         # On efface ce qui a été lu, pour ne pas compter « porte-fenêtre » aussi comme « fenêtre »
         texte = re.sub(rf"(?:{NOMBRE}\s+(?:x\s*)?)?(?:{motif})", lambda m: " " * len(m.group(0)),
@@ -90,7 +95,39 @@ def quantites(note):
     for ligne in resultat.values():
         if ligne["quantite"] == 0:
             ligne["quantite"] = None
+        ligne["sure"] = len(ligne["nombres"]) == 1 and not ligne.pop("sans_nombre", False)
     return resultat
+
+
+# Une note se découpe en morceaux de phrase : un matériau ne qualifie que l'ouvrage de son morceau
+_MORCEAUX = re.compile(r"[\n,;+]|\s/\s|\b(?:et puis|puis|plus|ainsi que)\b", re.IGNORECASE)
+
+
+def materiaux_par_ouvrage(note):
+    """Les matériaux cités avec chaque ouvrage : {"fenetre": ["bois", "pvc"], "baie": ["alu"]}.
+
+    « 1 baie alu, 2 fenêtres pvc » -> la baie est en alu, les fenêtres en PVC.
+    Un ouvrage cité sans matériau reçoit « non précisé » : on ne peut alors rien exclure.
+    """
+    repetition = re.search(r"\bje\s+r[eé]p[eè]te\b", note, re.IGNORECASE)
+    texte = note[:repetition.start()] if repetition else note
+    resultat = {}
+    for morceau in _MORCEAUX.split(texte):
+        materiaux = {nom for nom, motif in MATERIAUX.items() if re.search(motif, morceau, re.IGNORECASE)}
+        reste = morceau
+        for type_, motif in OUVRAGES.items():  # porte-fenêtre avant fenêtre, comme pour les quantités
+            if re.search(motif, reste, re.IGNORECASE):
+                resultat.setdefault(type_, set()).update(materiaux or {"non précisé"})
+                reste = re.sub(motif, " ", reste, flags=re.IGNORECASE)
+    return {type_: sorted(valeurs) for type_, valeurs in resultat.items()}
+
+
+def materiau(designation):
+    """Le matériau d'un produit d'après sa désignation (« Fenêtre alu 1 vantail » -> alu)."""
+    for nom, motif in MATERIAUX.items():
+        if re.search(motif, designation, re.IGNORECASE):
+            return nom
+    return None
 
 
 def type_ouvrage(designation):
@@ -156,6 +193,7 @@ def extraire(note, aujourd_hui=None):
         faits["doutes_dans_la_note"] = doutes
 
     faits["ouvrages"] = quantites(note)
+    faits["materiaux_par_ouvrage"] = materiaux_par_ouvrage(note)
     faits["contraintes"] = contraintes(faits)
     faits["extraits"] = extraits
     return faits

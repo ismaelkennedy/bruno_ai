@@ -52,7 +52,8 @@ def test_pasquier_etage_sans_ascenseur():
     assert f["etage"] == 3
     assert f["ascenseur"] is False
     assert f["contraintes"] == ["ETAGE_SANS_ASCENSEUR"]  # règle MAJ-CHNT-ACCES-08 dans le graphe
-    assert f["ouvrages"] == {"fenetre": {"quantite": 4, "extraits": ["4 fenêtres"]}}
+    assert f["ouvrages"] == {"fenetre": {"quantite": 4, "extraits": ["4 fenêtres"],
+                                         "nombres": [4], "sure": True}}
     assert f["budget_ht"] == 6000
     assert "annee_construction" not in f  # absente de la note : on ne devine pas
     assert any("cintrée" in doute for doute in f["doutes_dans_la_note"])
@@ -134,3 +135,25 @@ def test_nouveau_client_propose_sans_l_inventer():
     assert client("2 fenêtres pvc, maison 1990", CLIENTS_BASE)["nom"] is None
     # Un nom composé n'est reconnu que si tous ses mots y sont
     assert client("Mme Bertrand, 2 fenêtres", CLIENTS_BASE)["connu"] is False
+
+
+def test_quantite_sure_seulement_si_citee_une_fois():
+    lues = quantites("4 fenêtres pvc, puis sur les quatre fenêtres, non pardon trois fenêtres. 3 VR")
+    assert lues["fenetre"]["sure"] is False and lues["fenetre"]["nombres"] == [4, 4, 3]
+    assert lues["volet_roulant"]["sure"] is True and lues["volet_roulant"]["quantite"] == 3
+
+
+NOTE_HAMON = """Visite chez M. Hamon - maison de 1985 en centre-ville
+salon : 1 baie coulisante alu 240 a changer, dépose totale de l'ancien chassis bois scellé
+séjour : 2 fenetres PVC 2 vantaux + 1 porte-fenêtre pvc donnant sur la terasse
+cuisine : 1 fenêtre bois 2 vantaux
+porte d'entrée alu anthracite
+je répète : 1 baie, 4 fen alu"""
+
+
+def test_materiau_lu_avec_son_ouvrage():
+    from backend.app.agent.extraction import materiaux_par_ouvrage
+    lus = materiaux_par_ouvrage(NOTE_HAMON)
+    assert lus["fenetre"] == ["bois", "pvc"]  # « alu » est cité pour la baie et la porte, pas les fenêtres
+    assert lus["baie"] == ["alu"] and lus["porte_entree"] == ["alu"] and lus["porte_fenetre"] == ["pvc"]
+    assert materiaux_par_ouvrage("cuisine : fenetre 2v")["fenetre"] == ["non précisé"]
