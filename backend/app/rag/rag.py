@@ -179,8 +179,13 @@ def _appeler_ollama(messages, schema=None):
     load_dotenv(ROOT / ".env")
     model = _environment("OLLAMA_MODEL")
     base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-    demande = {"model": model, "messages": messages, "stream": False,
-               "options": {"temperature": 0}}
+    demande = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0, "num_ctx": 8192},
+    }
     if schema is not None:
         demande["format"] = schema
     requete = urllib.request.Request(
@@ -207,14 +212,44 @@ def _appeler_ollama(messages, schema=None):
     return contenu
 
 
+class _ReponseOllamaInvalide(RuntimeError):
+    """Ollama n'a pas renvoyé un objet JSON exploitable."""
+
+
 def _json_ollama(contenu):
     try:
         resultat = json.loads(contenu)
     except json.JSONDecodeError as erreur:
-        raise RuntimeError("Ollama n'a pas renvoyé le résultat structuré attendu.") from erreur
+        raise _ReponseOllamaInvalide(
+            "Ollama n'a pas renvoyé le résultat structuré attendu."
+        ) from erreur
     if not isinstance(resultat, dict):
-        raise RuntimeError("Ollama n'a pas renvoyé un objet structuré.")
+        raise _ReponseOllamaInvalide("Ollama n'a pas renvoyé un objet structuré.")
     return resultat
+
+
+def _demander_json_ollama(messages, schema):
+    try:
+        return _json_ollama(_appeler_ollama(messages, schema=schema))
+    except _ReponseOllamaInvalide:
+        messages_relance = [
+            {
+                **messages[0],
+                "content": (
+                    messages[0]["content"]
+                    + " Réponds uniquement par un objet JSON conforme au schéma, "
+                    "sans texte ni balise Markdown."
+                ),
+            },
+            *messages[1:],
+        ]
+    try:
+        return _json_ollama(_appeler_ollama(messages_relance, schema=schema))
+    except _ReponseOllamaInvalide as erreur:
+        raise RuntimeError(
+            "Ollama n'a pas produit de réponse JSON valide après une relance. "
+            "Relisez la note puis réessayez."
+        ) from erreur
 
 
 def demander(note, catalogue):
@@ -241,10 +276,15 @@ def demander(note, catalogue):
         "Choisis uniquement les codes des produits fournis. "
         "Un même code produit ne doit apparaître qu'une seule fois dans les lignes : "
         "regroupe les quantités de ce produit. "
-        "Respecte exactement les quantités des informations relevées automatiquement ; "
-        "si le produit ou sa répartition est incertain, pose une question au lieu de deviner. "
+        "Utilise les quantités explicitement indiquées dans la note. Si elles se "
+        "contredisent ou semblent répétées pour corriger, pose une question au lieu "
+        "de les additionner. Si le produit ou sa répartition est incertain, pose "
+        "une question au lieu de deviner. "
         "Si le produit est incertain ou une information manque, ajoute une "
-        "question et ne devine pas. Ne calcule aucun prix ni taux de TVA."
+        "question et ne devine pas. Si l'âge ou l'année de construction n'est pas "
+        "mentionné, renvoie null pour l'âge du bâtiment. Ne calcule aucun prix ni taux de TVA. "
+        "Réponds uniquement par l'objet JSON conforme au schéma fourni, sans texte "
+        "ni balise Markdown."
     )
     message = (
         f"Note du commercial :\n{note}\n\n"
@@ -253,11 +293,11 @@ def demander(note, catalogue):
     )
 
     if fournisseur == "ollama":
-        contenu = _appeler_ollama(
-            [{"role": "system", "content": systeme}, {"role": "user", "content": message}],
-            schema=outil["input_schema"],
-        )
-        return _json_ollama(contenu)
+        messages = [
+            {"role": "system", "content": systeme},
+            {"role": "user", "content": message},
+        ]
+        return _demander_json_ollama(messages, outil["input_schema"])
     if fournisseur != "anthropic":
         raise RuntimeError("LLM_PROVIDER doit être « ollama » ou « anthropic ».")
 
