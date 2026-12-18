@@ -4,7 +4,7 @@ Lancer depuis la racine du projet : uv run python -m pytest tests/test_extractio
 """
 from datetime import date
 
-from backend.app.agent.extraction import extraire, faits_pour_claude, quantites, type_ouvrage
+from backend.app.agent.extraction import extraire, quantites, type_ouvrage
 
 AUJOURD_HUI = date(2026, 12, 17)
 
@@ -109,10 +109,10 @@ def test_type_ouvrage_des_produits_de_bruno():
     assert type_ouvrage("Volet battant bois") == "volet_battant"
 
 
-def test_faits_pour_claude():
-    lignes = faits_pour_claude(extraire(NOTE_PASQUIER, AUJOURD_HUI))
-    assert "Étage : 3." in lignes and "Sans ascenseur." in lignes
-    assert "Ouvrage cité : fenetre (4)." in lignes
+def test_faits_du_chantier_pasquier():
+    faits = extraire(NOTE_PASQUIER, AUJOURD_HUI)
+    assert faits["etage"] == 3 and faits["ascenseur"] is False
+    assert faits["ouvrages"]["fenetre"]["quantite"] == 4
 
 
 CLIENTS_BASE = [{"id": 5, "nom": "M. Rouxel"}, {"id": 6, "nom": "M. et Mme Gaudin"},

@@ -13,7 +13,7 @@ AUJOURD_HUI = date(2026, 12, 17)
 
 
 def test_requetes_de_l_equipe_decoupees():
-    # Le nombre de requêtes de chaque fichier de backend/sql/
+    # Le nombre de requêtes de chaque fichier de src/backend/sql/
     assert sorted(requetes("dashboard.sql")) == [1, 2, 3, 4, 5, 6]
     assert sorted(requetes("alertes.sql")) == [1, 2, 3, 4, 5, 6, 7]
     assert sorted(requetes("api.sql")) == [1, 2]
@@ -50,7 +50,7 @@ def test_dashboard_au_format_du_front():
                 "heures_prevues": Decimal("6"), "double_affectation": False, "cette_semaine": False}
     d = construire_dashboard(resultats_dashboard([chantier]), DEVIS_RECENTS)
     json = d.model_dump(mode="json")
-    # Les champs lus par frontend/src/pages/DashboardPage.tsx
+    # Les champs lus par src/frontend/src/pages/DashboardPage.tsx
     assert set(json) >= {"signature", "en_cours", "devis_signes_par_mois",
                          "devis_en_attente_par_mois", "ventes_facturees_par_mois",
                          "a_verifier", "chantiers_semaine", "devis_recents"}
@@ -161,7 +161,7 @@ def test_alertes_triees_et_comptees():
 
 def test_alertes_au_format_du_front():
     json = construire_alertes_front(resultats_alertes()).model_dump(mode="json")
-    # Exactement les 7 listes de frontend/src/types/api.ts : le front additionne leurs longueurs
+    # Exactement les 7 listes de src/frontend/src/types/api.ts : le front additionne leurs longueurs
     assert set(json) == {"accords", "devis_sans_reponse", "tva_sans_attestation", "heures_depassees",
                          "doubles_affectations", "hausses_prix", "compta_a_verifier"}
     assert all(isinstance(liste, list) for liste in json.values())
