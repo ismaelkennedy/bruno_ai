@@ -184,7 +184,9 @@ def _appeler_ollama(messages, schema=None):
         "messages": messages,
         "stream": False,
         "think": False,
-        "options": {"temperature": 0, "num_ctx": 8192},
+        # num_predict : un devis tient en quelques centaines de jetons ; au-delà, le modèle
+        # boucle ou « réfléchit » : on s'arrête vite plutôt que d'attendre plusieurs minutes.
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 2048},
     }
     if schema is not None:
         demande["format"] = schema
@@ -206,9 +208,21 @@ def _appeler_ollama(messages, schema=None):
     except (UnicodeDecodeError, json.JSONDecodeError) as erreur:
         raise RuntimeError("Ollama a renvoyé une réponse illisible.") from erreur
 
-    contenu = resultat.get("message", {}).get("content")
+    message = resultat.get("message", {})
+    contenu = message.get("content")
     if not isinstance(contenu, str):
         raise RuntimeError("Ollama n'a pas renvoyé de texte.")
+    if not contenu.strip() and message.get("thinking"):
+        # Constaté avec qwen3-vl:4b : il « réfléchit » malgré think=false et n'écrit pas la réponse
+        raise RuntimeError(
+            f"Le modèle {model} a passé sa réponse à réfléchir au lieu de répondre. "
+            "Utilisez un modèle sans mode réflexion (par exemple qwen2.5vl:7b) dans OLLAMA_MODEL."
+        )
+    if resultat.get("done_reason") == "length":
+        raise RuntimeError(
+            f"La réponse du modèle {model} a été coupée (trop longue) : relancez, "
+            "ou utilisez un modèle plus fiable (par exemple qwen2.5vl:7b)."
+        )
     return contenu
 
 
