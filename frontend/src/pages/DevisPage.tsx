@@ -222,7 +222,7 @@ export function DevisPage() {
                 <li key={item.id} className="py-3">
                   <Link
                     to={`/pre-devis/${encodeURIComponent(item.id)}`}
-                    className="flex flex-wrap items-center justify-between gap-3 hover:text-brand"
+                    className="flex flex-wrap items-center justify-between gap-3 hover:text-brand-strong"
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-bold">
@@ -251,7 +251,7 @@ export function DevisPage() {
               <li key={item.numero} className="py-3">
                 <Link
                   to={`/devis/${encodeURIComponent(item.numero)}`}
-                  className="flex flex-wrap items-center justify-between gap-3 hover:text-brand"
+                  className="flex flex-wrap items-center justify-between gap-3 hover:text-brand-strong"
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-bold">
