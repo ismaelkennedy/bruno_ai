@@ -57,6 +57,7 @@ def test_post_pre_devis_enregistre_et_repond_au_format_du_front(client, monkeypa
     assert reponse.status_code == 200
     corps = reponse.json()
     assert corps["id"] == str(ID) and corps["statut"] == "brouillon"
+    assert corps["note"] == "Mme Gaudin, maison 1978, 3 VR élec"
     assert corps["client"] == "M. et Mme Gaudin"  # le front attend un nom
     assert corps["lignes"][0]["tva"] == 5.5 and corps["totaux"]["total_ttc"] == 1914.83
     # Le brouillon et sa ligne proposée sont enregistrés
@@ -94,6 +95,7 @@ def test_get_pre_devis_rouvre_le_brouillon_enregistre(client, monkeypatch):
         lambda requete, parametres=None: [{
             "statut": "brouillon",
             "brouillon": deepcopy(BROUILLON),
+            "note": "Mme Gaudin, maison 1978, 3 VR élec",
         }],
     )
 
@@ -103,6 +105,7 @@ def test_get_pre_devis_rouvre_le_brouillon_enregistre(client, monkeypatch):
     assert reponse.json()["id"] == str(ID)
     assert reponse.json()["client"] == "M. et Mme Gaudin"
     assert reponse.json()["statut"] == "brouillon"
+    assert reponse.json()["note"] == "Mme Gaudin, maison 1978, 3 VR élec"
     assert reponse.json()["lignes"][0]["pose_ht"] == 330.0
 
 
@@ -161,6 +164,46 @@ def test_patch_refuse_de_modifier_un_pre_devis_deja_decide(client, monkeypatch):
     assert reponse.status_code == 409
 
 
+def test_patch_accepte_une_ligne_manuelle(client, monkeypatch):
+    connexion = FausseConnexion({
+        "statut": "brouillon",
+        "brouillon": deepcopy(BROUILLON),
+        "note": "Mme Gaudin, maison 1978",
+    })
+    monkeypatch.setattr(routes.db, "ecrire", lambda fonction: fonction(connexion))
+
+    reponse = client.patch(
+        f"/pre-devis/{ID}",
+        json={"lignes": [
+            {
+                "ref": "VR-ELEC",
+                "designation": "Volet roulant électrique",
+                "quantite": 3,
+                "prix_unitaire_ht": 495,
+                "tva": 5.5,
+                "source_tva": "RGE-VOLET-04",
+            },
+            {
+                "ref": "MANUEL-123",
+                "designation": "Déplacement supplémentaire",
+                "quantite": 1,
+                "prix_unitaire_ht": 80,
+                "tva": 20,
+                "source_tva": "choix de Bruno",
+            },
+        ]},
+    )
+
+    assert reponse.status_code == 200
+    ligne = reponse.json()["lignes"][1]
+    assert ligne["ref"] == "MANUEL-123"
+    assert ligne["designation"] == "Déplacement supplémentaire"
+    assert ligne["source_prix"] == "saisie Bruno"
+    assert ligne["prix_a_verifier"] is True
+    assert ligne["pose_ht"] is None
+    assert reponse.json()["note"] == "Mme Gaudin, maison 1978"
+
+
 def test_post_pre_devis_flux_transmet_les_etapes_et_le_resultat(client, monkeypatch):
     connexion = FausseConnexion({"id": ID})
 
@@ -189,6 +232,7 @@ def test_post_pre_devis_flux_transmet_les_etapes_et_le_resultat(client, monkeypa
     ]
     assert evenements[-1]["type"] == "resultat"
     assert evenements[-1]["pre_devis"]["id"] == str(ID)
+    assert evenements[-1]["pre_devis"]["note"] == "Note fictive"
 
 
 def test_post_pre_devis_note_vide_refusee(client):

@@ -244,14 +244,126 @@ function Ligne({
   )
 }
 
+function LigneManuelle({ onAjouter }: { onAjouter: (ligne: LignePreDevis) => void }) {
+  const [ouverte, setOuverte] = useState(false)
+  const [designation, setDesignation] = useState('')
+  const [quantite, setQuantite] = useState(1)
+  const [prix, setPrix] = useState(0)
+  const [tva, setTva] = useState<TauxTva | null>(20)
+
+  function ajouter() {
+    const nom = designation.trim()
+    if (!nom) return
+    const qte = Math.max(1, quantite)
+    const pu = Math.max(0, prix)
+    onAjouter({
+      ref: `MANUEL-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      designation: nom,
+      quantite: qte,
+      prix_unitaire_ht: pu,
+      total_ht: qte * pu,
+      pose_ht: null,
+      source_prix: 'saisie Bruno',
+      prix_approximatif: false,
+      prix_a_verifier: true,
+      ref_referentiel: null,
+      lien_referentiel: null,
+      regles_candidates: [],
+      tva,
+      source_tva: tva === null ? null : 'choix de Bruno',
+    })
+    setDesignation('')
+    setQuantite(1)
+    setPrix(0)
+    setTva(20)
+    setOuverte(false)
+  }
+
+  if (!ouverte) {
+    return (
+      <Button variante="secondaire" onClick={() => setOuverte(true)}>
+        + Ajouter une ligne
+      </Button>
+    )
+  }
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="text-xs text-muted">
+        Ouvrage
+        <input
+          value={designation}
+          onChange={(e) => setDesignation(e.target.value)}
+          className="mt-1 block w-56 rounded-sm border border-line px-2 py-1 text-sm"
+        />
+      </label>
+      <label className="text-xs text-muted">
+        Qté
+        <input
+          type="number"
+          min={1}
+          value={quantite}
+          onChange={(e) => setQuantite(Math.max(1, Number(e.target.value)))}
+          className="mt-1 block w-16 rounded-sm border border-line px-2 py-1 text-sm"
+        />
+      </label>
+      <label className="text-xs text-muted">
+        PU HT
+        <input
+          type="number"
+          min={0}
+          step="0.01"
+          value={prix}
+          onChange={(e) => setPrix(Math.max(0, Number(e.target.value)))}
+          className="mt-1 block w-24 rounded-sm border border-line px-2 py-1 text-sm"
+        />
+      </label>
+      <label className="text-xs text-muted">
+        TVA
+        <select
+          value={tva ?? ''}
+          onChange={(e) =>
+            setTva(e.target.value === '' ? null : (Number(e.target.value) as TauxTva))
+          }
+          className="mt-1 block rounded-sm border border-line px-2 py-1 text-sm"
+        >
+          <option value="">à confirmer</option>
+          {TAUX.map((t) => (
+            <option key={t} value={t}>
+              {tauxTva(t)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button onClick={ajouter} disabled={!designation.trim()}>
+        Ajouter
+      </Button>
+      <Button variante="secondaire" onClick={() => setOuverte(false)}>
+        Annuler
+      </Button>
+    </div>
+  )
+}
+
 /** La fiche chiffrée, que Bruno corrige puis valide. */
-function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => void }) {
+function Fiche({
+  initial,
+  onNouveau,
+  onRecalculer,
+}: {
+  initial: PreDevis
+  onNouveau: () => void
+  onRecalculer: (note: string) => Promise<void>
+}) {
   const [pd, setPd] = useState(initial)
   const [decision, setDecision] = useState<'valider' | 'rejeter' | null>(null)
   const [sauvegarde, setSauvegarde] = useState(false)
   const [erreurDecision, setErreurDecision] = useState<string | null>(null)
   const [modifie, setModifie] = useState(false)
   const [enregistre, setEnregistre] = useState(false)
+  const [editionNote, setEditionNote] = useState(false)
+  const [note, setNote] = useState(initial.note ?? '')
+  const [recalcul, setRecalcul] = useState(false)
   const lecture = pd.statut !== 'brouillon'
   const totaux = calculerTotaux(pd.lignes)
   const tauxReduit = totaux.parTaux.some((t) => t.taux < 20)
@@ -298,6 +410,21 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
     }
   }
 
+  async function recalculer() {
+    const noteCorrigee = note.trim()
+    if (!noteCorrigee) return
+    setRecalcul(true)
+    setErreurDecision(null)
+    try {
+      await onRecalculer(noteCorrigee)
+      setEditionNote(false)
+    } catch (e) {
+      setErreurDecision(e instanceof Error ? e.message : 'Erreur inconnue')
+    } finally {
+      setRecalcul(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -314,11 +441,38 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
         </div>
         <div className="flex items-center gap-6">
           <Tampon statut={pd.statut} />
+          <Button variante="secondaire" onClick={() => setEditionNote(true)}>
+            Modifier la note
+          </Button>
           <Button variante="secondaire" onClick={nouvelleNote}>
             Nouvelle note
           </Button>
         </div>
+
       </div>
+
+      {editionNote && (
+        <Card titre="Compléter ou corriger la note">
+          <p className="mb-3 text-sm text-muted">
+            Corrigez le texte de la transcription puis recalculez. Cette action crée un nouveau
+            brouillon ; l’ancien reste disponible.
+          </p>
+          <textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={6}
+            className="block w-full rounded-md border border-line px-3 py-2 text-sm"
+          />
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <Button variante="secondaire" onClick={() => setEditionNote(false)}>
+              Annuler
+            </Button>
+            <Button onClick={recalculer} chargement={recalcul} disabled={!note.trim()}>
+              Recalculer le devis
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {pd.questions.length > 0 && !lecture && (
         <section className="rounded-md border border-warning/40 bg-warning/5 p-4">
@@ -331,7 +485,20 @@ function Fiche({ initial, onNouveau }: { initial: PreDevis; onNouveau: () => voi
         </section>
       )}
 
-      <Card titre="Lignes du devis">
+      <Card
+        titre="Lignes du devis"
+        action={
+          !lecture ? (
+            <LigneManuelle
+              onAjouter={(ligne) => {
+                setModifie(true)
+                setEnregistre(false)
+                setPd({ ...pd, lignes: [...pd.lignes, ligne] })
+              }}
+            />
+          ) : undefined
+        }
+      >
         {pd.lignes.length === 0 ? (
           <Vide texte="Aucune ligne : complétez la note ou répondez aux questions ci-dessus." />
         ) : (
@@ -513,7 +680,14 @@ function AccueilPreDevis() {
         puis vous validez.
       </TitrePage>
       {preDevis ? (
-        <Fiche key={preDevis.id} initial={preDevis} onNouveau={() => setPreDevis(null)} />
+        <Fiche
+          key={preDevis.id}
+          initial={preDevis}
+          onNouveau={() => setPreDevis(null)}
+          onRecalculer={async (note) => {
+            setPreDevis(await genererPreDevis(note))
+          }}
+        />
       ) : (
         <>
           <Saisie
@@ -541,6 +715,10 @@ function ReprisePreDevis({ id }: { id: string }) {
       key={etat.donnees.id}
       initial={etat.donnees}
       onNouveau={() => navigate('/pre-devis')}
+      onRecalculer={async (note) => {
+        const devis = await genererPreDevis(note)
+        navigate(`/pre-devis/${encodeURIComponent(devis.id)}`)
+      }}
     />
   )
 }

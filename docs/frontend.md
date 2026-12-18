@@ -100,7 +100,7 @@ flowchart TD
    | `enregistrement` | Enregistrement du brouillon |
 
 4. **Lire les questions.** Elles sont dans le cadre « À vérifier avant de valider ».
-5. **Corriger.** Bruno peut changer la quantité, le prix et la TVA, ou supprimer une ligne. Les totaux se mettent à jour. Si la quantité change, la pose change en proportion. « Enregistrer le brouillon » garde ses corrections.
+5. **Corriger.** Bruno peut changer la quantité, le prix et la TVA, supprimer une ligne ou ajouter une ligne manuelle. Il peut aussi ouvrir « Modifier la note » pour corriger la transcription et créer un nouveau brouillon. Les totaux se mettent à jour. Si la quantité change, la pose change en proportion. « Enregistrer le brouillon » garde les corrections de lignes.
 6. **Décider.** « Valider le devis » demande une confirmation. « Rejeter » n'en demande pas. Dans les deux cas, l'écran rappelle que rien n'a été envoyé au client.
 
 ## Ce qui est inconnu
@@ -185,7 +185,7 @@ Le front est prévu pour Vercel :
 ## Les limites
 
 - **Il n'y a pas de tests automatiques du front.** Seuls `npm run lint` et `npm run build` le vérifient. Ils ne prouvent pas qu'un écran fonctionne.
-- **Bruno ne peut pas répondre aux questions dans l'écran.** Il corrige les lignes, ou recommence avec une note plus complète. Il ne peut pas ajouter une ligne, ni modifier le client, l'âge du bâtiment ou la pose.
+- **Bruno ne peut pas répondre aux questions dans l'écran.** Il corrige les lignes, ajoute une ligne manuelle ou recalcule depuis une note plus complète. Il ne peut pas modifier le client, l'âge du bâtiment ou la pose.
 - **Un pré-devis peut être validé sans toute la pose.** La fenêtre de confirmation indique « TTC à confirmer ». L'API renvoie un avertissement, mais l'écran ne l'affiche pas, et le total gardé ne compte pas la pose manquante.
 - **Un pré-devis validé puis rouvert peut montrer d'anciennes lignes.** Les corrections validées sont bien dans la base, mais la page relit le dernier brouillon enregistré. Pour éviter cet écart, il faut enregistrer le brouillon avant de valider.
 - **Certaines erreurs sont peu claires.** Pour la photo, la dictée et le référentiel, l'écran montre seulement un code, même quand la limite de Groq est atteinte.
