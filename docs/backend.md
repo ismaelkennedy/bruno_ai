@@ -223,7 +223,7 @@ La version gratuite de Render n'a pas assez de mémoire pour Ollama et Whisper. 
 
 Avec `LLM_PROVIDER=auto`, l'API choisit seule : Ollama s'il répond avec le bon modèle, sinon Groq si une clé est renseignée.
 
-En local avec Ollama, les notes, les photos et les enregistrements restent sur le PC. En ligne, ils sont envoyés à Groq.
+Si Ollama échoue ou est trop lent, Groq prend le relais, quand une clé Groq est renseignée. Pour que les notes, les photos et les enregistrements restent toujours sur le PC, il faut mettre `LLM_PROVIDER=ollama`. En ligne, ils sont envoyés à Groq.
 
 ## Lancer le backend
 
@@ -284,6 +284,6 @@ Tous les tests doivent passer avant une fusion dans `dev`. Sans les fichiers de 
 - **Deux produits n'ont pas de temps de pose** : la fenêtre alu 1 vantail et le volet battant bois. Bruno doit donner les heures. S'il valide sans pose, un avertissement indique qu'elle n'est pas comprise dans le total.
 - **Les majorations s'additionnent.** C'est notre choix : +15 % et +10 % donnent +25 %.
 - **En ligne, les notes passent par Groq, un service extérieur.** C'est acceptable avec des données fictives. Avec de vrais clients, il faudrait leur accord ou un modèle installé sur nos serveurs.
-- **L'offre gratuite de Groq est limitée.** Après trop de demandes rapprochées, l'outil affiche un message et il faut attendre une minute.
+- **L'offre gratuite de Groq est limitée.** Quand la limite est atteinte, un modèle de secours prend le relais, sauf pour les photos. S'il est épuisé aussi, l'outil affiche un message : il faut attendre une minute, ou le lendemain si la limite du jour est atteinte.
 - **Tout le référentiel est envoyé à chaque question.** C'est possible avec une trentaine d'éléments. Avec un grand catalogue, il faudra d'abord choisir les éléments utiles.
 - **Les paiements reçus ne sont pas calculés**, car les écritures de banque ne sont pas assez fiables.
