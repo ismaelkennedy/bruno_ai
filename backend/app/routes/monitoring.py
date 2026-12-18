@@ -168,18 +168,21 @@ def _controle_tarifs(etat, references_graphe):
 
 def _controle_ollama():
     debut = time.perf_counter()
-    load_dotenv(db.RACINE / ".env")
-    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    try:
+        fournisseur = rag.fournisseur()
+    except RuntimeError as erreur:
+        return _controle("ollama", "Ollama", "erreur", str(erreur), debut)
     if fournisseur == "anthropic":
         return _controle(
             "ollama", "Ollama", "non_concerne",
             "Le pré-devis est configuré pour utiliser Anthropic, pas Ollama.",
             debut,
         )
-    if fournisseur != "ollama":
+    if fournisseur == "groq":
         return _controle(
-            "ollama", "Ollama", "erreur",
-            "LLM_PROVIDER doit être « ollama » ou « anthropic ».",
+            "ollama", "Ollama", "non_concerne",
+            "Ollama ne tourne pas sur ce serveur : le modèle gratuit de Groq prend le relais "
+            "(voir « Modèle en ligne »).",
             debut,
         )
 
@@ -233,6 +236,16 @@ def _controle_ollama():
 def _controle_whisper():
     debut = time.perf_counter()
     load_dotenv(db.RACINE / ".env")
+    try:
+        en_ligne = rag.fournisseur() == "groq"
+    except RuntimeError:
+        en_ligne = False
+    if en_ligne:
+        return _controle(
+            "whisper", "Whisper (audio)", "ok",
+            "Les dictées sont transcrites par Whisper chez Groq (version en ligne).",
+            debut,
+        )
     if importlib.util.find_spec("faster_whisper") is None:
         return _controle(
             "whisper", "Whisper (audio)", "erreur",
@@ -272,7 +285,13 @@ def _controle_whisper():
 def _controle_anthropic():
     debut = time.perf_counter()
     load_dotenv(db.RACINE / ".env")
-    if os.getenv("LLM_PROVIDER", "ollama").strip().lower() == "ollama":
+    try:
+        fournisseur = rag.fournisseur()
+    except RuntimeError as erreur:
+        return _controle("anthropic", "Questions au référentiel", "erreur", str(erreur), debut)
+    if fournisseur == "groq":
+        return _controle_groq(debut)
+    if fournisseur == "ollama":
         return _controle(
             "anthropic", "Questions au référentiel", "ok",
             "Les questions au référentiel utilisent le modèle local Ollama (voir son contrôle) : "
@@ -289,6 +308,40 @@ def _controle_anthropic():
         "anthropic", "Questions au référentiel", "attention",
         "Les questions au référentiel envoient leur demande à l'API Anthropic. "
         "La configuration est présente, mais ce contrôle ne teste ni la clé ni l'API.",
+        debut,
+    )
+
+
+def _controle_groq(debut):
+    """Vérifie la clé Groq en listant ses modèles : gratuit, ne génère rien."""
+    requete = urllib.request.Request(
+        f"{rag.GROQ_URL}/models",
+        headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}", "User-Agent": "bruno-ai/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=10) as reponse:
+            modeles = {m.get("id") for m in json.loads(reponse.read().decode("utf-8")).get("data", [])}
+    except (OSError, ValueError, AttributeError) as erreur:
+        logger.exception("Échec du contrôle Groq")
+        return _controle(
+            "anthropic", "Modèle en ligne (Groq)", "erreur",
+            f"Groq ne répond pas ou refuse la clé GROQ_API_KEY ({type(erreur).__name__}).",
+            debut,
+        )
+    attendus = [os.getenv("GROQ_MODEL") or rag.GROQ_MODELE,
+                os.getenv("GROQ_MODELE_VISION") or rag.GROQ_MODELE_VISION,
+                os.getenv("GROQ_MODELE_AUDIO") or rag.GROQ_MODELE_AUDIO]
+    absents = [m for m in attendus if m not in modeles]
+    if absents:
+        return _controle(
+            "anthropic", "Modèle en ligne (Groq)", "attention",
+            f"La clé Groq marche, mais ces modèles ne sont pas disponibles : {', '.join(absents)}.",
+            debut,
+        )
+    return _controle(
+        "anthropic", "Modèle en ligne (Groq)", "ok",
+        "Pré-devis, référentiel, photo et dictée passent par l'offre gratuite de Groq "
+        f"({', '.join(attendus)}).",
         debut,
     )
 

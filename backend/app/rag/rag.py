@@ -1,4 +1,11 @@
-"""Connections to the catalog databases and the Anthropic language model."""
+"""Connexions aux bases (PostgreSQL, Neo4j) et au modèle de langage.
+
+Le modèle est choisi automatiquement (LLM_PROVIDER=auto, le défaut) :
+- Ollama s'il répond sur la machine avec le modèle installé : en local, rien ne sort du poste ;
+- sinon Groq (offre gratuite) si GROQ_API_KEY est renseignée : c'est le cas en ligne (Render),
+  où Ollama ne peut pas tourner.
+LLM_PROVIDER=ollama, groq ou anthropic force un choix.
+"""
 import base64
 import json
 import os
@@ -21,6 +28,11 @@ truststore.inject_into_ssl()
 
 ROOT = Path(__file__).resolve().parents[3]
 _DEMAND_TOOL = "extract_quote_request"
+FOURNISSEURS = ("ollama", "groq", "anthropic")
+GROQ_URL = "https://api.groq.com/openai/v1"
+GROQ_MODELE = "openai/gpt-oss-120b"
+GROQ_MODELE_VISION = "qwen/qwen3.8-27b"
+GROQ_MODELE_AUDIO = "whisper-large-v3"
 
 
 def _environment(name):
@@ -29,6 +41,35 @@ def _environment(name):
     if not value:
         raise RuntimeError(f"{name} is missing from the project .env file")
     return value
+
+
+def _ollama_disponible():
+    """Ollama répond-il ici avec le modèle configuré ? Réponse en moins de 2 secondes."""
+    modele = os.getenv("OLLAMA_MODEL")
+    if not modele:
+        return False
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    try:
+        with urllib.request.urlopen(f"{base_url}/api/tags", timeout=2) as reponse:
+            modeles = json.loads(reponse.read().decode("utf-8")).get("models", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+    return any(isinstance(m, dict) and modele in (m.get("name"), m.get("model")) for m in modeles)
+
+
+def fournisseur():
+    """Le modèle à utiliser : celui imposé par LLM_PROVIDER, sinon Ollama si possible, sinon Groq."""
+    load_dotenv(ROOT / ".env")
+    choix = (os.getenv("LLM_PROVIDER") or "auto").strip().lower()
+    if choix in FOURNISSEURS:
+        return choix
+    if choix != "auto":
+        raise RuntimeError("LLM_PROVIDER doit être « auto », « ollama », « groq » ou « anthropic ».")
+    if _ollama_disponible():
+        return "ollama"
+    if os.getenv("GROQ_API_KEY"):
+        return "groq"
+    return "ollama"  # ni l'un ni l'autre : le message d'erreur d'Ollama dira quoi faire
 
 
 def lire(requete, **parametres):
@@ -226,6 +267,126 @@ def _appeler_ollama(messages, schema=None):
     return contenu
 
 
+def _messages_groq(messages):
+    """Format Ollama (images à part) vers le format OpenAI de Groq (images dans le contenu)."""
+    convertis = []
+    for message in messages:
+        images = message.get("images")
+        if not images:
+            convertis.append({"role": message["role"], "content": message["content"]})
+            continue
+        parties = [{"type": "text", "text": message["content"]}]
+        for image in images:
+            # Le début du base64 trahit le format : iVBOR = PNG, UklGR = WEBP, sinon JPEG
+            type_mime = ("image/png" if image.startswith("iVBOR")
+                         else "image/webp" if image.startswith("UklGR") else "image/jpeg")
+            parties.append({"type": "image_url", "image_url": {"url": f"data:{type_mime};base64,{image}"}})
+        convertis.append({"role": message["role"], "content": parties})
+    return convertis
+
+
+def _requete_groq(chemin, donnees, type_contenu):
+    """Envoie une requête à l'API Groq et renvoie la réponse JSON, avec des erreurs lisibles."""
+    requete = urllib.request.Request(
+        f"{GROQ_URL}/{chemin}",
+        data=donnees,
+        headers={
+            "Authorization": f"Bearer {_environment('GROQ_API_KEY')}",
+            "Content-Type": type_contenu,
+            "User-Agent": "bruno-ai/1.0",  # l'agent Python par défaut est refusé par certains pare-feu
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=120) as reponse:
+            return json.loads(reponse.read().decode("utf-8"))
+    except urllib.error.HTTPError as erreur:
+        try:
+            detail = json.loads(erreur.read() or b"{}").get("error", {})
+        except ValueError:
+            detail = {}
+        if detail.get("code") == "json_validate_failed":
+            raise _ReponseOllamaInvalide("Groq n'a pas produit le JSON attendu.") from erreur
+        if erreur.code == 401:
+            message = "La clé GROQ_API_KEY est refusée par Groq : vérifiez-la."
+        elif erreur.code == 429:
+            message = "Limite gratuite de Groq atteinte : réessayez dans une minute."
+        else:
+            message = f"Groq a répondu avec l'erreur HTTP {erreur.code} : {detail.get('message', '')}".strip()
+        raise RuntimeError(message) from erreur
+    except (urllib.error.URLError, TimeoutError) as erreur:
+        raise RuntimeError("Groq ne répond pas. Vérifiez la connexion internet du serveur.") from erreur
+    except (UnicodeDecodeError, json.JSONDecodeError) as erreur:
+        raise RuntimeError("Groq a renvoyé une réponse illisible.") from erreur
+
+
+def _appeler_groq(messages, schema=None):
+    """Même demande qu'à Ollama, envoyée au modèle hébergé gratuit de Groq (version en ligne)."""
+    load_dotenv(ROOT / ".env")
+    vision = any(message.get("images") for message in messages)
+    modele = (os.getenv("GROQ_MODELE_VISION") or GROQ_MODELE_VISION) if vision \
+        else (os.getenv("GROQ_MODEL") or GROQ_MODELE)
+    demande = {
+        "model": modele,
+        "messages": _messages_groq(messages),
+        "temperature": 0,
+        "max_completion_tokens": 2048,
+    }
+    if modele.startswith("openai/gpt-oss"):
+        # gpt-oss réfléchit avant de répondre : peu suffit pour lire une note, et on ne garde que la réponse
+        demande |= {"reasoning_effort": "low", "include_reasoning": False}
+    if schema is not None:
+        demande["response_format"] = (
+            {"type": "json_object"} if vision
+            else {"type": "json_schema", "json_schema": {"name": "reponse", "schema": schema}}
+        )
+    resultat = _requete_groq(
+        "chat/completions", json.dumps(demande, ensure_ascii=False).encode("utf-8"), "application/json"
+    )
+    try:
+        choix = resultat["choices"][0]
+        contenu = choix["message"]["content"]
+    except (KeyError, IndexError, TypeError) as erreur:
+        raise RuntimeError("Groq n'a pas renvoyé de texte.") from erreur
+    if choix.get("finish_reason") == "length":
+        raise RuntimeError(f"La réponse du modèle {modele} a été coupée (trop longue) : relancez.")
+    if not isinstance(contenu, str):
+        raise RuntimeError("Groq n'a pas renvoyé de texte.")
+    return contenu
+
+
+def transcrire_groq(audio, suffix, prompt):
+    """Dictée transcrite par Whisper chez Groq : la version en ligne n'a pas la mémoire pour Whisper."""
+    load_dotenv(ROOT / ".env")
+    frontiere = f"bruno{os.urandom(8).hex()}"
+    champs = {
+        "model": os.getenv("GROQ_MODELE_AUDIO") or GROQ_MODELE_AUDIO,
+        "language": "fr",
+        "temperature": "0",
+        "response_format": "json",
+        "prompt": prompt,
+    }
+    corps = b"".join(
+        f'--{frontiere}\r\nContent-Disposition: form-data; name="{nom}"\r\n\r\n{valeur}\r\n'.encode()
+        for nom, valeur in champs.items()
+    )
+    corps += (
+        f'--{frontiere}\r\nContent-Disposition: form-data; name="file"; filename="note{suffix}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode() + audio + f"\r\n--{frontiere}--\r\n".encode()
+    resultat = _requete_groq(
+        "audio/transcriptions", corps, f"multipart/form-data; boundary={frontiere}"
+    )
+    return (resultat.get("text") or "").strip()
+
+
+def _appeler_modele(messages, schema=None):
+    """Ollama en local, Groq en ligne : voir fournisseur()."""
+    if fournisseur() == "groq":
+        return _appeler_groq(messages, schema)
+    return _appeler_ollama(messages, schema)
+
+
 class _ReponseOllamaInvalide(RuntimeError):
     """Ollama n'a pas renvoyé un objet JSON exploitable."""
 
@@ -243,8 +404,9 @@ def _json_ollama(contenu):
 
 
 def _demander_json_ollama(messages, schema):
+    """Demande un objet JSON au modèle choisi (Ollama ou Groq), avec une relance si besoin."""
     try:
-        return _json_ollama(_appeler_ollama(messages, schema=schema))
+        return _json_ollama(_appeler_modele(messages, schema=schema))
     except _ReponseOllamaInvalide:
         messages_relance = [
             {
@@ -258,10 +420,10 @@ def _demander_json_ollama(messages, schema):
             *messages[1:],
         ]
     try:
-        return _json_ollama(_appeler_ollama(messages_relance, schema=schema))
+        return _json_ollama(_appeler_modele(messages_relance, schema=schema))
     except _ReponseOllamaInvalide as erreur:
         raise RuntimeError(
-            "Ollama n'a pas produit de réponse JSON valide après une relance. "
+            "Le modèle n'a pas produit de réponse JSON valide après une relance. "
             "Relisez la note puis réessayez."
         ) from erreur
 
@@ -269,7 +431,7 @@ def _demander_json_ollama(messages, schema):
 def demander(note, catalogue):
     """Ask the configured local or hosted model to match a note to Bruno's products."""
     load_dotenv(ROOT / ".env")
-    fournisseur = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    choix = fournisseur()
     produits = [
         {"code": produit["produit"], "designation": produit["designation"]}
         for produit in catalogue
@@ -294,6 +456,10 @@ def demander(note, catalogue):
         "contredisent ou semblent répétées pour corriger, pose une question au lieu "
         "de les additionner. Si le produit ou sa répartition est incertain, pose "
         "une question au lieu de deviner. "
+        "Chaque ouvrage cité dans la note doit quand même avoir sa ligne : en cas de doute, "
+        "retiens la quantité la plus probable (celle du récapitulatif « je répète » s'il "
+        "existe, sinon la dernière correction) et pose la question. Ne laisse jamais de côté "
+        "un ouvrage cité. "
         "Si le produit est incertain ou une information manque, ajoute une "
         "question et ne devine pas. Si l'âge ou l'année de construction n'est pas "
         "mentionné, renvoie null pour l'âge du bâtiment. Ne calcule aucun prix ni taux de TVA. "
@@ -306,14 +472,12 @@ def demander(note, catalogue):
         f"{json.dumps(produits, ensure_ascii=False)}"
     )
 
-    if fournisseur == "ollama":
+    if choix in ("ollama", "groq"):
         messages = [
             {"role": "system", "content": systeme},
             {"role": "user", "content": message},
         ]
         return _demander_json_ollama(messages, outil["input_schema"])
-    if fournisseur != "anthropic":
-        raise RuntimeError("LLM_PROVIDER doit être « ollama » ou « anthropic ».")
 
     client = anthropic.Anthropic(api_key=_environment("ANTHROPIC_API_KEY"))
     reponse = client.messages.create(
@@ -334,7 +498,7 @@ def demander(note, catalogue):
 
 
 def lire_note_image(image):
-    """Transcribe a photo of a note with the configured local vision model."""
+    """Transcrit la photo d'une note : modèle de vision d'Ollama en local, de Groq en ligne."""
     schema = {
         "type": "object",
         "properties": {"note": {"type": "string"}},
@@ -342,11 +506,12 @@ def lire_note_image(image):
         "additionalProperties": False,
     }
     image_base64 = base64.b64encode(image).decode("ascii")
-    contenu = _appeler_ollama(
+    contenu = _appeler_modele(
         [
             {
                 "role": "system",
                 "content": (
+                    "Réponds par un objet JSON {\"note\": \"...\"}. "
                     "Tu transcris une note manuscrite de chantier en français. "
                     "Recopie fidèlement les mots, nombres, dimensions et abréviations. "
                     "N'ajoute rien et ne devine pas : marque [illisible] si nécessaire."

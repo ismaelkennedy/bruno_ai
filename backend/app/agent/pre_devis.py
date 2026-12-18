@@ -83,19 +83,30 @@ def _normaliser_selections(selections, ouvrages, questions, recap=None):
 
     # Le récapitulatif (« je répète : … ») fait foi : il corrige aussi un modèle qui a lu
     # deux fois les produits (une fois dans la note, une fois dans le récapitulatif)
-    for type_produit, lu in (recap or {}).items():
-        codes = codes_par_type.get(type_produit, set())
-        if type(lu.get("quantite")) is not int or not lu.get("sure") or len(codes) != 1:
-            continue
-        code = next(iter(codes))
-        if regroupees[code][1] != lu["quantite"]:
+    def appliquer_recap(code, quantite, extrait):
+        if regroupees[code][1] != quantite:
             _ajouter_question(
                 questions,
-                f"{code} : {lu['quantite']} retenu(s) d'après le récapitulatif de la note "
-                f"(« {lu['extraits'][0]} ») ; le modèle en comptait {regroupees[code][1]}.",
+                f"{code} : {quantite} retenu(s) d'après le récapitulatif de la note "
+                f"(« {extrait} ») ; le modèle en comptait {regroupees[code][1]}.",
             )
-            regroupees[code][1] = lu["quantite"]
-        recap_applique.add(type_produit)
+            regroupees[code][1] = quantite
+
+    for type_produit, lu in (recap or {}).items():
+        codes = codes_par_type.get(type_produit, set())
+        if len(codes) == 1 and type(lu.get("quantite")) is int and lu.get("sure"):
+            appliquer_recap(next(iter(codes)), lu["quantite"], lu["extraits"][0])
+            recap_applique.add(type_produit)
+            continue
+        # « 4 fen pvc, 1 fen bois » : un produit par matériau, chacun prend sa quantité
+        par_materiau = lu.get("par_materiau") or {}
+        matieres = {code: materiau(regroupees[code][0]["designation"]) for code in codes}
+        if len(codes) > 1 and len(set(matieres.values())) == len(codes) \
+                and all(matiere in par_materiau for matiere in matieres.values()):
+            for code, matiere in matieres.items():
+                appliquer_recap(code, par_materiau[matiere],
+                                f"{par_materiau[matiere]} {type_produit.replace('_', ' ')} {matiere}")
+            recap_applique.add(type_produit)
 
     # Doublons non tranchés par le récapitulatif : Bruno doit le savoir
     for code in sorted(doublons):
